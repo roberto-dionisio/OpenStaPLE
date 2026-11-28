@@ -33,7 +33,11 @@ Lead-owned handoff file. Newest session on top.
 2. Done before the pause: job 65437638 PASS (b3720db): `8a4167a` merged into quda-port (`f4e851f`);
    PT old vs new stack identical swaps, dS/dc and plaquettes to 1e-14 -> PT production can use nvhpc 24.5.
 3. Solver: Phase 3a (gauge MD on QUDA, `src/Quda/quda_gauge.*`, `quda_shim.cpp`, switch `QudaGaugeMD`)
-   is WIP on wip/quda-solver; see TODO(next-session) in docs/QUDA_SOLVER.md. Then 3b recon-13.
+   is WIP at `bfe108c` on wip/quda-solver; TODO(next-session) in docs/QUDA_SOLVER.md §9. Status: QUDA gauge
+   force vs reference <= 2.2e-14 (TLSM 24^4, charged 8^4, DBW2 8^4); QudaGaugeMD 1: 24^4 1 GPU 30.9 -> 27.6
+   s/traj (dH within 7e-6), 4 GPU 14.8 -> 14.2. Open: QUDA's link exponential differs from OSP by 1e-11,
+   switched to its Taylor form — built but not re-run: next step `scripts/quda_solver/job_p3a.sh`, then
+   validator, then 3b recon-13.
 4. Not started: Phase 4 (4D decomposition / runtime geometry), Phase 5 cleanup, Phase 6 ensembles.
 
 ### Task list
