@@ -1292,17 +1292,21 @@ void cleanup(){
   free_all_allocations();
 
 #ifdef USE_QUDA
-  osp_quda_finalize(); // before the OpenACC context and MPI are shut down
+  // endQuda before MPI_Finalize and before the OpenACC context goes away (single-rank builds:
+  // osp_quda_finalize also calls MPI_Finalize, since it initialised MPI)
+  osp_quda_finalize();
+#endif
+
+  // MPI must be finalized while the CUDA context still exists: with a CUDA-aware
+  // UCX MPI (HPC-X) MPI_Finalize releases cuda_ipc resources and segfaults otherwise.
+#ifdef MULTIDEVICE
+  shutdown_multidev();
 #endif
 
 #ifndef __GNUC__
   // OpenAcc context closing
   acc_device_t my_device_type = MY_DEVICE_TYPE;
   shutdown_acc_device(my_device_type);
-#endif
-
-#ifdef MULTIDEVICE
-  shutdown_multidev();
 #endif
     
   if(0==devinfo.myrank_world){printf("The End\n");}

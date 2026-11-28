@@ -506,8 +506,8 @@ int read_inv_tricks_info(inv_tricks *invinfo,char filelines[MAXLINES][MAXLINELEN
 	const int qudaSloppyPrecisionDef = 0;
 	const double qudaReliableDeltaDef = 0.1;
 	const int qudaVerbosityDef = 1;
-	const int qudaDeviceSpinorsDef = 0;
-	const int qudaDeviceGaugeDef = 0;
+	const int qudaDeviceSpinorsDef = 1;
+	const int qudaDeviceGaugeDef = 1;
 	const int qudaResidualCheckDef = 1;
 
 	const char singlePInvAccelMultiInv_comment[] = "# At present, multishift inverter is faster. Keep 0 or delete.";

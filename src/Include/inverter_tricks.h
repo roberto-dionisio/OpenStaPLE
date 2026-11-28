@@ -14,8 +14,8 @@ typedef struct inv_tricks_t{
 	int qudaSloppyPrecision; // 0 double, 1 single, 2 half (sloppy precision of the QUDA CG-M)
 	double qudaReliableDelta;// reliable update delta for mixed precision
 	int qudaVerbosity;       // 0 silent, 1 summarize, 2 verbose, 3 debug
-	int qudaDeviceSpinors;   // 1: spinors handed to QUDA as device pointers (no host staging)
-	int qudaDeviceGauge;     // 1: phased links handed to loadGaugeQuda as device pointers (experimental)
+	int qudaDeviceSpinors;   // 1 (default): spinors handed to QUDA as device pointers (no host staging)
+	int qudaDeviceGauge;     // 1 (default): phased links handed to loadGaugeQuda as device pointers
 	int qudaResidualCheck;   // 1: recompute every shift's residual with OSP's operator after the solve
 
 } inv_tricks;

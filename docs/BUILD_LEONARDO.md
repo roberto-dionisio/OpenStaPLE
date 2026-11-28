@@ -95,7 +95,7 @@ Multi-shift: every shift converges to true relative residual < 1e-10 (shift 0: 3
 Mixed-precision multi-shift stops the sloppy solve at ~7e-5 (shift 0) and refines each shift in double.
 Weak scaling 1 -> 4 GPUs on one node (24^4 per GPU, comms in z and t): dslash 74-84% (double), mixed CG 3.2x.
 
-## 4. OpenStaPLE on the modern stack (nvhpc 24.5 / 25.11): wrong results = nvc device miscompile
+## 4. OpenStaPLE on the modern stack (nvhpc 24.5 / 25.11): wrong results = nvc device miscompile (fixed on wip/toolchain)
 
 Worktree `/leonardo_scratch/large/userexternal/rdionisi/benchmark/wt-toolchain`, branch `wip/toolchain`;
 variant builds via `scripts/leonardo/ostaple_variant_build.sh`; diagnostics in `/leonardo_work/INF26_npqcd/rdionisi/toolchain/`.
@@ -117,16 +117,47 @@ independent). The same kernel written with `(1-parity)` or `(parity^1)` is corre
 Fix: commit `6e7c3a6` on `wip/toolchain` (mechanical `!parity` -> `(1-parity)`, `!p` -> `(1-p)` in 12 files; C
 semantics unchanged since parity is 0/1). With it, `hex_smearing_test`: gauge covariance 4e-15, HEX(0,0,rho) vs stout 1e-14.
 
-Root cause #2 (open): the force chain-rule checks of `hex_smearing_test` (stout and HEX) still fail with the fix.
-Localised to `compute_sigma()` in `OpenAcc/stouting.c` (stouting.c alone at `-O1 -Minline` -> test PASSED,
-FD agreement 1e-11; compute_lambda/exp/stout_isotropic at O1 do not help), and inside it to the three `LEFT_*`
-staple contributions (without them O1 and O3 give identical results). The front-end IR addresses for those calls
-look correct, so this one may be a later (NVVM) optimisation; still being bisected.
-Interim workaround if needed: build `OpenAcc/stouting.c` with `-O1 -Minline` (only this file).
+Root cause #2 (found, fixed): `compute_loc_Lambda()` (stouting.c, called by `compute_lambda`) used `TMP` as scratch:
+store B1 -> read (tr1) -> store B2 -> read (tr2) -> store U*Sigma' -> read (Gamma). nvc 24.5/25.11 at -O2/-O3
+(any `-gpu=cudaX.Y`, with/without restrict, fma, unrolling, vectorisation) returns a Lambda that differs from the
+-O1 build at every site (`compute_lambda` on random input, device output dumped and compared; `compute_sigma` alone
+agrees O3 vs O1 to 1e-15). Keeping the three scratch matrices in local variables (final U*Sigma' still stored
+into TMP) gives correct code. Fix: commit `9cb5a65`. A scan of src/ (excluding generated `sp_*`, DbgTools) for
+device routines that store the same `ptr->field[idx]` more than once finds no other instance; remaining
+`x[i].field[idx]` double stores are host code (io.c) and the PT-only `calc_S_*_defect` in HPT_utilities.c
+(not exercised by the tests below; to be checked by the validator with a PT run).
+Pattern class #1: after `6e7c3a6` there is no `!var` left in index arithmetic in src/ (only `!strcmp`, `!fp`, ...).
+
+Also: `main` segfaulted in `MPI_Finalize` (UCX cuda_ipc cleanup after `acc_shutdown`, exit 139 after all work was done)
+-> commit `ac59350` finalizes MPI before the OpenACC shutdown.
+
+### Validation of the fixed sources on nvhpc 24.5 + HPC-X 2.19 (job 65420041)
+Same build flags as `build/script_compile_Open_StaPLE_leo_nvhpc24.sh` (`-acc=noautopar -O3 -gpu=cc80 -U__GNUC__`).
+- `hex_smearing_test 2 12345`, 24^3x48 DBW2 and 24^4 TLSM, 1 GPU: **PASSED** (gauge covariance 4e-15, HEX vs stout
+  1e-14, FD chain rule extrapolated 2e-11..1e-10; old stack 0.2: 4e-12..8e-11).
+- `deo_doe_test`, 8^4 regression inputs (validator job 65417986, `dd_new_1r`): result vectors deo/doe/fulldirac,
+  dp and sp, **bit-identical** to the old stack.
+- `inverter_multishift_test`, same inputs: 15 shifts, dp rel.L2 1.3e-13, sp 2.0e-9 vs the old stack (solver round-off).
+- 24^4 RHMC, production setup of BENCHMARKS.md 0.3 (same input, seed 12345, start conf 07000, no cooling meas),
+  1 node / 4 GPUs, 4 ranks along z, 8 trajectories: all accepted, per-trajectory **dH equal to 1e-8 absolute**
+  (|dH| 3e-3..0.12), **plaquette equal to 1e-14**, CG-M iteration counts equal or +-1 per trajectory.
+  Run dir `/leonardo_scratch/large/userexternal/rdionisi/benchmark/runs/baseline_24c24/toolchain_nv245/4gpu_nomeas`.
+
+| 24^4, 4 GPUs, 8 traj | MD s/traj | update s/traj | total s/traj | CG ms/iter | <dH> | <plaq> | CG-M iters/traj |
+|---|---|---|---|---|---|---|---|
+| old stack (0.3, job 65414300) | 37.31 | 40.89 | 42.15 | 0.551 | +0.0120 | 0.539844 | 67624 |
+| nvhpc 24.5 + HPC-X 2.19, wip/toolchain | **22.11** | **24.20** | **25.42** | **0.315** | +0.0120 | 0.539844 | 67624 |
+| same, production meas (cooling 120 + Q every 10), old: 43.88 | 22.13 | 24.22 | 26.58 | 0.316 | +0.0120 | 0.539844 | 67624 |
+
+Meas run: TopoCool (Q along 120 cooling steps, 8 confs, 104 rows) agrees with the old stack to 5e-8 absolute.
+
+=> 1.66x faster per trajectory on one node with the modern stack, same physics.
 
 ## Job log
 
 | date (UTC) | job id | nodes | wall | purpose | result |
 |---|---|---|---|---|---|
 | 2026-11-28 11:33-12:02 | 65414135 | 1 | 29:03 | QUDA build (148 s) + install; QUDA staggered tests 1 & 4 GPU (overlap steps); OpenStaPLE toolchain reproducer + diagnostics (overlap steps) | build OK, all QUDA tests pass; nv24.5 OpenStaPLE failure reproduced |
-| 2026-11-28 12:10-12:39 | 65414935 | 1 | 29:02 | OpenStaPLE nvhpc 24.5/25.11 miscompile bisection (diag program, per-file -O1 relinks) | root cause #1 found + fixed (6e7c3a6), #2 localised to compute_sigma |
+| 2026-11-28 12:10-12:39 | 65414935 | 1 | 29:02 | OpenStaPLE nvhpc 24.5/25.11 miscompile bisection (diag program, per-file -O1 relinks) | root cause #1 found + fixed (6e7c3a6), #2 localised to stouting.c |
+| 2026-11-28 12:43-13:09 | 65416973 | 1 | 25:24 | bisection of #2 (flag/source variants, compute_lambda/compute_sigma dumps) | root cause #2 found + fixed (9cb5a65); hex test PASSED |
+| 2026-11-28 13:09-13:23 | 65420041 | 1 | ~14 | nv24.5 validation: hex test, deo_doe/inverter 8^4, 24^4 RHMC 4 GPU (nomeas, meas) | all agree with old stack; 25.4 vs 42.2 s/traj |

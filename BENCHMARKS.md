@@ -17,6 +17,7 @@ Owner: validator. Every SLURM job of the project is logged here.
 | 2026-11-28 12:39 | 65416942 | 1×4 | 4:11 | dbg | reference data (24^4, 8^4 charged TLSM/DBW2, 1r/2r) + 8^4 thermalisation + DoRevTest 1r/2r DP/SP | all done; rev_2r_sp re-run in the same allocation (REMEZ for residue_md 1e-4 missing at first) |
 | 2026-11-28 12:52 | 65417738 | 1×4 | 0:12 | dbg | regression REF quda-port 42d21b2 vs NEW = 42d21b2 + wip/toolchain 6e7c3a6 | aborted: MeasStout 1 in the inputs crashes (pre-existing, see below); MeasStout made a separate step |
 | 2026-11-28 12:52 | 65417986 | 1×4 | 4:38 | dbg | same, retry | **PASSED**: NEW bit-identical to REF |
+| 2026-11-28 13:24 | 65420992 | 1×4 | 4:35 | dbg | regression REF quda-port 7ac0d1a vs NEW = 7ac0d1a + wip/toolchain head ac59350 (9cb5a65 stouting.c compute_loc_Lambda + ac59350 main.c MPI finalize order) | **PASSED**: bit-identical |
 
 ## Pre-existing data (not from this project's jobs)
 
@@ -289,3 +290,14 @@ NREPLICAS>1 build), topological action force (`topological_force.c`, needs TopoA
 stout topological-charge measurement: `MeasStout 1` **aborts in REF and NEW alike** (pre-existing bug, production
 uses MeasStout 0): `FATAL ERROR: data in PRESENT clause was not found on device: name=u`, `Meas/gauge_meas.c:34`
 (`compute_local_topological_charge`), after the isotropic stouting of the measurement.
+
+### wip/toolchain head ac59350 (9cb5a65 + ac59350), old stack (job 65420992)
+
+REF = quda-port 7ac0d1a (contains 6e7c3a6 via a542844), NEW = 7ac0d1a + `git diff 6e7c3a6..ac59350 -- src`
+(`src/OpenAcc/stouting.c`: TMP scratch reuse in compute_loc_Lambda, i.e. the stout force chain rule;
+`src/OpenAcc/main.c`: MPI finalized before the OpenACC shutdown). Same suite as above, 8^4, 1 and 2 ranks:
+main dp/sp (actions, plaq, rect, Polyakov, dH), cooled topology, inverter dp/sp, DoRevTest dp/sp, hex_smearing_test
+→ **all bit-identical, PASS** (deo_doe_test 1r 2e-16 as before; same pre-existing failures: deo_doe_test 2r SIGFPE,
+MeasStout abort). Note: the 2-rank no-random `main` runs segfault in a `printf` after "Allocated memory before the
+shutdown", in REF and NEW alike and already in job 65414960 (OpenMPI 3.1.5), i.e. after all output is written;
+ac59350 does not change that on the old stack.

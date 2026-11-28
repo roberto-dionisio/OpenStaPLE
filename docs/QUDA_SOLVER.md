@@ -206,8 +206,8 @@ QUDA multishift time per call at 1e-12, 24^4 (tuned): light md (11 shifts, 1801 
 
 ### 6c. After the toolchain fix #1 (quda-port a542844 merged, 9d6642d; job 65420272)
 
-Builds with the fix (+ `stouting.c` at `-O1 -Minline` for `quda_r1`/`quda_r4`,
-`scripts/quda_solver/stout_o1.sh`, workaround for miscompile #2):
+Builds with the fix (+ `stouting.c` at `-O1 -Minline` for `quda_r1`/`quda_r4`, interim workaround for
+miscompile #2, used until quda-port d40074e (fix 9cb5a65) was merged; the script was then removed):
 
 - `quda_solver_test` PASS on conf_r1 / conf_r2 / conf_r4 (76/78/78 checks) and on a **Wilson**
   2-rank build (`quda_w2`, D3_HALO = 1: OSP-even = QUDA-odd, `QUDA_MATPC_ODD_ODD`) with the
@@ -262,8 +262,8 @@ Physics identical: dH +0.0245/+0.0246, −0.0191/−0.0191, plaquette equal to 1
 
 ## 7. Open problems
 
-- Full RHMC with StoutSteps > 0 on nvhpc 24.5 needs the `stouting.c` workaround until miscompile
-  #2 is fixed.
+- (resolved) Full RHMC with StoutSteps > 0 on nvhpc 24.5 needed the `stouting.c` workaround until
+  miscompile #2 was fixed (9cb5a65, merged from quda-port d40074e).
 - Speed: the QUDA multishift is only 1.1-1.8× faster than OSP's (bandwidth-bound shift updates,
   host staging, mixed precision refines every shift in double). Next: device-resident spinors
   (step B), mixed-precision tuning (refinement policy, `reliable_delta`), pinned buffers.
