@@ -14,6 +14,7 @@ LOG=$RUNS/logs/${KIND}_r${NR}_${JOBID}_$(date -u +%H%M%S).log
 cd $RUNS/${KIND}_r$NR
 echo "[$(date -u +%FT%TZ)] job $JOBID: $NR ranks, $KIND, $BIN $*, git $(git -C $REPO rev-parse --short HEAD)" | tee $LOG
 srun --jobid=$JOBID --overlap -n $NR --ntasks-per-node=$NR -c 8 --gres=gpu:4 $BIN input "$@" >> $LOG 2>&1
-echo "[$(date -u +%FT%TZ)] exit $?" | tee -a $LOG
+RC=$?
+echo "[$(date -u +%FT%TZ)] exit $RC" | tee -a $LOG
 grep -E "PASS|FAIL|SUMMARY|ERROR|error" $LOG | grep -v "^  *--" | tail -60
 echo "log: $LOG"

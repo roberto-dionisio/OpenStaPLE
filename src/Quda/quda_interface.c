@@ -339,6 +339,83 @@ void osp_quda_mat(vec3_soa * out, const vec3_soa * in, double mass)
 }
 
 // ---------------------------------------------------------------------------------------
+// host-only variants
+
+int osp_quda_even_parity(void){ return OSPQ_QPAR(0); }
+
+void osp_quda_load_gauge_host(const double * qdp)
+{
+	void * ptr[4];
+	for(int mu = 0; mu < 4; mu++) ptr[mu] = (void *) (qdp + mu * OSPQ_GDIR);
+	QudaGaugeParam gp;
+	set_gauge_param(&gp);
+	loadGaugeQuda((void *) ptr, &gp);
+	gauge_valid = 0; // gauge_h no longer describes the resident field
+	osp_quda_last_solve.gauge_reloads++;
+}
+
+void osp_quda_dslash_host(d_complex * out, const d_complex * in, int quda_out_parity)
+{
+	QudaInvertParam ip;
+	set_invert_param(&ip, 0.0);
+	dslashQuda((void *) out, (void *) in, &ip, quda_out_parity ? QUDA_ODD_PARITY : QUDA_EVEN_PARITY);
+}
+
+void osp_quda_mat_host(d_complex * out, const d_complex * in, double mass)
+{
+	QudaInvertParam ip;
+	set_invert_param(&ip, mass);
+	MatQuda((void *) out, (void *) in, &ip);
+}
+
+static int multishift_core(void ** hx, void * hb, double mass, int n, const double * shifts, const int * order,
+													 double res, int max_cg)
+{
+	QudaInvertParam ip;
+	set_invert_param(&ip, mass);
+	ip.tol = res;
+	ip.maxiter = max_cg;
+	ip.num_offset = n;
+	for(int k = 0; k < n; k++){
+		ip.offset[k] = 4.0 * (mass * mass + shifts[order[k]]); // 4 (M_OSP + b) = M_pc(QUDA) at mass^2 + b
+		ip.tol_offset[k] = res;                                // relative L2 norm in both codes
+	}
+	invertMultiShiftQuda(hx, hb, &ip); // quda.h:1271
+	for(int k = 0; k < n; k++){
+		osp_quda_last_solve.true_res[order[k]] = ip.true_res_offset[k];
+		osp_quda_last_solve.iter_res[order[k]] = ip.iter_res_offset[k];
+	}
+	osp_quda_last_solve.nshifts = n;
+	osp_quda_last_solve.iter = ip.iter;
+	osp_quda_last_solve.secs = ip.secs;
+	osp_quda_last_solve.gflops = ip.gflops;
+	return ip.iter;
+}
+
+static void sort_shifts(int n, const double * shifts, int * order)
+{
+	for(int i = 0; i < n; i++) order[i] = i;
+	for(int i = 1; i < n; i++){
+		int k = order[i], j = i - 1;
+		while(j >= 0 && shifts[order[j]] > shifts[k]){ order[j+1] = order[j]; j--; }
+		order[j+1] = k;
+	}
+}
+
+int osp_quda_multishift_host(d_complex ** x, const d_complex * b, double mass, int n, const double * shifts,
+														 double res, int max_cg)
+{
+	int order[MAX_APPROX_ORDER];
+	void * hx[QUDA_MAX_MULTI_SHIFT];
+	sort_shifts(n, shifts, order);
+	for(int k = 0; k < n; k++) hx[k] = (void *) x[order[k]];
+	const int iter = multishift_core(hx, (void *) b, mass, n, shifts, order, res, max_cg);
+	for(int i = 0; i < n; i++)
+		for(size_t k = 0; k < OSPQ_VSIZE; k++) x[i][k] *= 4.0; // X_i(OSP) = 4 x_i(QUDA)
+	return iter;
+}
+
+// ---------------------------------------------------------------------------------------
 // multishift
 
 int osp_quda_multishift(const su3_soa * u, ferm_param * pars, const RationalApprox * approx,
@@ -356,12 +433,7 @@ int osp_quda_multishift(const su3_soa * u, ferm_param * pars, const RationalAppr
 
 	// QUDA needs ascending offsets: sort the shifts (OSP Remez files are ascending, nothing enforces it)
 	int order[MAX_APPROX_ORDER];
-	for(int i = 0; i < n; i++) order[i] = i;
-	for(int i = 1; i < n; i++){
-		int k = order[i], j = i - 1;
-		while(j >= 0 && approx->RA_b[order[j]] > approx->RA_b[k]){ order[j+1] = order[j]; j--; }
-		order[j+1] = k;
-	}
+	sort_shifts(n, approx->RA_b, order);
 
 	pack_vec_dev(in, 0);
 	double norm2_loc = 0.0, norm2 = 0.0;
@@ -386,37 +458,21 @@ int osp_quda_multishift(const su3_soa * u, ferm_param * pars, const RationalAppr
 		return INVERTER_SUCCESS;
 	}
 
-	const double m2 = pars->ferm_mass * pars->ferm_mass;
-	QudaInvertParam ip;
-	set_invert_param(&ip, pars->ferm_mass);
-	ip.tol = res;
-	ip.maxiter = max_cg;
-	ip.num_offset = n;
 	void * hx[QUDA_MAX_MULTI_SHIFT];
-	for(int k = 0; k < n; k++){
-		ip.offset[k] = 4.0 * (m2 + approx->RA_b[order[k]]); // M_pc(QUDA) + offset_k - offset_0 ... = 4 (M_OSP + b)
-		ip.tol_offset[k] = res;                            // relative L2 norm in both codes
-		hx[k] = (void *) (stage + (size_t)(1 + k) * OSPQ_VSIZE);
-	}
-
+	for(int k = 0; k < n; k++) hx[k] = (void *) (stage + (size_t)(1 + k) * OSPQ_VSIZE);
 	gettimeofday(&t1, NULL);
-	invertMultiShiftQuda(hx, (void *) stage, &ip); // quda.h:1271
+	const int iter = multishift_core(hx, (void *) stage, pars->ferm_mass, n, approx->RA_b, order, res, max_cg);
 	gettimeofday(&t2, NULL);
 
 	int check = 1;
 	for(int k = 0; k < n; k++){
 		const int i = order[k];
 		unpack_vec_dev(1 + k, &out[i], 4.0); // X_i(OSP) = 4 x_k(QUDA)
-		osp_quda_last_solve.true_res[i] = ip.true_res_offset[k];
-		osp_quda_last_solve.iter_res[i] = ip.iter_res_offset[k];
 		// same acceptance as multishift_invert(): only divergence is a failure
-		if(!(ip.true_res_offset[k] <= 1.0)) check = 0;
+		if(!(osp_quda_last_solve.true_res[i] <= 1.0)) check = 0;
 	}
-	osp_quda_last_solve.iter = ip.iter;
-	osp_quda_last_solve.secs = ip.secs;
-	osp_quda_last_solve.gflops = ip.gflops;
-	*cg_return = ip.iter;
-	multishift_invert_iterations += ip.iter;
+	*cg_return = iter;
+	multishift_invert_iterations += iter;
 
 	if(0 == devinfo.myrank && verbosity_lv > 0){
 		struct timeval t3;
@@ -424,7 +480,7 @@ int osp_quda_multishift(const su3_soa * u, ferm_param * pars, const RationalAppr
 		const double dt_solve = (double)(t2.tv_sec - t1.tv_sec) + 1.0e-6 * (double)(t2.tv_usec - t1.tv_usec);
 		const double dt_tot = (double)(t3.tv_sec - t0.tv_sec) + 1.0e-6 * (double)(t3.tv_usec - t0.tv_usec);
 		printf("QUDA multishift: %d shifts, target res %1.1e, CG count %d, solve %f s (%.1f Gflops), total with staging %f s\n",
-					 n, res, ip.iter, dt_solve, ip.gflops / (ip.secs > 0 ? ip.secs : 1.0), dt_tot);
+					 n, res, iter, dt_solve, osp_quda_last_solve.gflops / (osp_quda_last_solve.secs > 0 ? osp_quda_last_solve.secs : 1.0), dt_tot);
 		if(verbosity_lv > 2){
 			printf("QUDA true res/target:");
 			for(int i = 0; i < n; i++) printf("\t%1.1e", osp_quda_last_solve.true_res[i] / res);

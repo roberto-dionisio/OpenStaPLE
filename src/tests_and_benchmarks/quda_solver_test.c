@@ -275,6 +275,7 @@ int main(int argc, char * argv[])
 {
 	if(argc < 2){ printf("usage: %s input_file [nrep]\n", argv[0]); return 1; }
 	const int nrep = (argc > 2) ? atoi(argv[2]) : 1;
+	setvbuf(stdout, NULL, _IOLBF, 0); // keep the output if QUDA or MPI aborts
 
 #ifdef MULTIDEVICE
 	pre_init_multidev1D(&devinfo);
@@ -463,7 +464,10 @@ int main(int argc, char * argv[])
 		report("M: |M_osp - M_host| / |M_host|", reldiff_slab(vo, 1.0, h1, 1.0), t_dslash, "");
 
 		// ---------------- (d) multishift ----------------
-		double minmax[2] = {fp->ferm_mass * fp->ferm_mass, md_parameters.expected_max_eigenvalue};
+		// spectral range for the rescaling: [m^2, 0.85 ExpMaxEigenvalue] keeps the rescaled range inside
+		// the mother approximation (rescale_rational_approximation widens it by 0.95/1.05); the
+		// accuracy of r(x) is irrelevant here, only realistic shifts are needed.
+		double minmax[2] = {fp->ferm_mass * fp->ferm_mass, 0.85 * md_parameters.expected_max_eigenvalue};
 		rescale_rational_approximation(&fp->approx_md_mother, &fp->approx_md, minmax);
 		rescale_rational_approximation(&fp->approx_li_mother, &fp->approx_li, minmax);
 		struct { RationalApprox * ra; double res; const char * name; } cases[2] = {

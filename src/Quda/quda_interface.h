@@ -65,6 +65,20 @@ void osp_quda_dslash(vec3_soa * out, const vec3_soa * in, int osp_out_parity);
 // out = MatQuda in = (4 m^2 - D_eo D_oe)_QUDA on OSP even sites (= 4 M_OSP).
 void osp_quda_mat(vec3_soa * out, const vec3_soa * in, double mass);
 
+// Host-only variants (no OpenACC involved): buffers in QUDA order on the host, local slab,
+// gauge [4][2][LOC_SIZEH][18] QDP with QUDA parity, spinors [LOC_SIZEH][3] complex.
+// Used to validate the QUDA mapping against reference data independently of OSP kernels.
+void osp_quda_load_gauge_host(const double * qdp);   // unconditional loadGaugeQuda
+// out = D_QUDA in, quda_out_parity = destination parity in QUDA convention
+void osp_quda_dslash_host(d_complex * out, const d_complex * in, int quda_out_parity);
+void osp_quda_mat_host(d_complex * out, const d_complex * in, double mass);
+// x[i] = (M_OSP + b_i)^-1 b in OSP normalisation (factor 4 applied), returns iterations;
+// fills osp_quda_last_solve
+int osp_quda_multishift_host(d_complex ** x, const d_complex * b, double mass, int n, const double * shifts,
+														 double res, int max_cg);
+// QUDA parity of OSP's even sites (D3_HALO & 1)
+int osp_quda_even_parity(void);
+
 // Same contract as multishift_invert(): out[i] = (M_OSP[u] + RA_b[i])^-1 in, i < approx_order,
 // with valid fermion halos; adds the iterations to multishift_invert_iterations.
 // Returns INVERTER_SUCCESS / INVERTER_FAILURE (failure = some true residual > 1 or NaN, as OSP).

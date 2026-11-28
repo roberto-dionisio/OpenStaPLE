@@ -38,3 +38,23 @@ PY
   done
 done
 grep -n "SaveConfName\|NRanks\|Charge\|MuOverPiT\|^bz\|^ex\|UseQuda\|QudaVerb" $RUNS/rnd_r2/input
+
+# HMC runs with main (UseQuda 0 vs 1), 1 short trajectory from the reference conf (copied: main overwrites it)
+for NR in 1 4; do
+  for Q in 0 1; do
+    D=$RUNS/hmc_r${NR}_q$Q; mkdir -p $D
+    cp $REF/*.REMEZ $D/
+    [ -f $D/save_conf ] || cp $REF/stored_conf.07000 $D/save_conf
+    sed -e "s#^NRanks .*#NRanks                        $NR#" \
+        -e "s#^Ntraj .*#Ntraj                         1#" \
+        -e "s#^ThermNtraj .*#ThermNtraj                    0#" \
+        -e "s#^NmdSteps .*#NmdSteps                      4#" \
+        -e "s#^StoreConfInterval .*#StoreConfInterval             1000#" \
+        -e "s#^MeasCool .*#MeasCool                      0#" \
+        -e "s#^MeasStout .*#MeasStout                     0#" \
+        -e "s#^SaveAllAtEnd .*#SaveAllAtEnd                  0#" \
+        -e "s#^MaxCGIterations .*#MaxCGIterations               10000#" \
+        -e "s#^mixedPrecisionDelta .*#mixedPrecisionDelta           1.000000e-01\nUseQuda                       $Q\nQudaSloppyPrecision           0\nQudaReliableDelta             0.1\nQudaVerbosity                 1#" \
+        $REF/input > $D/input
+  done
+done
