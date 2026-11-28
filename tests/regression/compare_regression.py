@@ -91,6 +91,26 @@ for m in ("dp", "sp"):
         if a and b:
             print(f"  dH REF-NEW {g}: {abs(a[0] - b[0]):.2e}")
 
+print("\n== topology after the trajectory (cooling TopoCool, stout TopoStout), REF vs NEW")
+for m in ("dp", "sp"):
+    for g in ("1r", "2r"):
+        for f in ("TopoCool", "TopoStout"):
+            a = os.path.join(J, f"main_{m}_ref_{g}", f); b = os.path.join(J, f"main_{m}_new_{g}", f)
+            if os.path.exists(a) or os.path.exists(b):
+                check(f"{f} {m} REF vs NEW {g}", numbers(a) if os.path.exists(a) else [], numbers(b) if os.path.exists(b) else [],
+                      1e-12 if m == "dp" else 1e-5)
+
+print("\n== hex_smearing_test 2 12345 (REF vs NEW, 1 rank)")
+ha, hb = os.path.join(J, "hex_ref", "out.txt"), os.path.join(J, "hex_new", "out.txt")
+if os.path.exists(ha) and os.path.exists(hb):
+    ta, tb = open(ha).read(), open(hb).read()
+    print("  " + ("identical output" if ta == tb else "OUTPUT DIFFERS"), "| NEW:", (re.findall(r"PASSED.*|FAILED.*", tb) or ["no verdict"])[0])
+    if ta != tb or "PASSED" not in tb:
+        fails.append("hex_smearing_test")
+    check("hex_smearing_test numbers", numbers(ha), numbers(hb), 1e-13)
+else:
+    print("  not run")
+
 print("\n== mainrev (reversibility, 1 rank)")
 for m in ("dp", "sp"):
     for v in ("ref", "new"):

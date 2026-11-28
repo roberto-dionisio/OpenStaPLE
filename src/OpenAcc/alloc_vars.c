@@ -200,6 +200,9 @@ void mem_alloc_extended()
 
 	allocation_check =  POSIX_MEMALIGN_WRAPPER((void **)&conf_acc_bkp, ALIGN, 8*sizeof(su3_soa));
 	ALLOCCHECK(allocation_check, conf_acc_bkp) ;
+	// must be set before its first use (it was set only further below, so conf_acc_bkp
+	// was never created on the device and DoRevTest aborted in update_versatile.c)
+	alloc_info.revTestAllocations = debug_settings.do_reversibility_test;
 	if(alloc_info.revTestAllocations){
 		#pragma acc enter data create(conf_acc_bkp[0:8])
 	}
@@ -210,7 +213,6 @@ void mem_alloc_extended()
 	allocation_check =  POSIX_MEMALIGN_WRAPPER((void **)&momenta, ALIGN, 8*sizeof(thmat_soa));  
 	ALLOCCHECK(allocation_check, momenta ) ;
 	#pragma acc enter data create(momenta[0:8])
-	alloc_info.revTestAllocations = debug_settings.do_reversibility_test;
 	if(alloc_info.revTestAllocations){
 		allocation_check =  POSIX_MEMALIGN_WRAPPER((void **)&momenta_backup, ALIGN, 8*sizeof(thmat_soa));
 		ALLOCCHECK(allocation_check, momenta_backup ) ;

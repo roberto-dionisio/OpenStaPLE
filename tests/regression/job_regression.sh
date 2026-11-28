@@ -33,9 +33,10 @@ MPIBIN=/leonardo/home/userexternal/ecalore0/nvidia/hpc_sdk/Linux_x86_64/20.9/com
 export LD_LIBRARY_PATH=$MPIBIN/lib:$LD_LIBRARY_PATH
 MPIRUN="$MPIBIN/bin/mpirun --mca btl_openib_warn_no_device_params_found 0"
 export PGI_ACC_BUFFERSIZE=$((576*8*8*8*(8+4)))
-declare -A B=( [ref_1r]=$SRC/build_reg8_1r/src [ref_2r]=$SRC/build_reg8_2r/src [new_1r]=$REPO/build_reg8_1r/src [new_2r]=$REPO/build_reg8_2r/src )
+REFSRC=${REFSRC:-$SRC}; NEWSRC=${NEWSRC:-$REPO}   # source trees holding build_reg8_{1r,2r} (tests/regression/build_pair.sh)
+declare -A B=( [ref_1r]=$REFSRC/build_reg8_1r/src [ref_2r]=$REFSRC/build_reg8_2r/src [new_1r]=$NEWSRC/build_reg8_1r/src [new_2r]=$NEWSRC/build_reg8_2r/src )
 JR=$WORK/job_$SLURM_JOB_ID; C=$JR/common; mkdir -p $C
-echo "job $SLURM_JOB_ID $(hostname) start $(date -u +%FT%TZ) REF=$REFH NEW=$(git -C $REPO rev-parse --short HEAD)"
+echo "job $SLURM_JOB_ID $(hostname) start $(date -u +%FT%TZ) REF=${B[ref_1r]} ($(cat $REFSRC/SOURCE 2>/dev/null || echo $REFH)) NEW=${B[new_1r]} ($(cat $NEWSRC/SOURCE 2>/dev/null || git -C $REPO rev-parse --short HEAD))"
 
 mkset () { # mode(dp|sp) nranks revtest  -> test input on stdout (same substitutions as prepare_tbps.sh)
 	local spmd=0; [ $1 = sp ] && spmd=1
@@ -43,7 +44,8 @@ mkset () { # mode(dp|sp) nranks revtest  -> test input on stdout (same substitut
 	sed "s/SEDNRANKS/$2/;s/SEDNX/8/;s/SEDNY/8/;s/SEDNZ/8/;s/SEDNODEDIM/4/;s/SEDNT/8/;s/DPSP/$1/;s/SINGLEPRECISIONMD/$spmd/;s/SEDREVTEST/$3/" \
 		$T/test.pg.DPSP.set.proto
 	# the templates predate the mandatory TopoMeasuresSettings group (input parsing aborts without it)
-	printf '\nTopoMeasuresSettings\nMeasCool 0\nMeasStout 0\n'
+	# cooling + stout topological charge measured after the trajectory (exercises Meas/gauge_meas.c)
+	printf '\nTopoMeasuresSettings\nMeasCool 1\nPathCool TopoCool\nCoolMeasSteps 20\nCoolMeasInterval 5\nCoolMeasEach 1\nMeasStout 1\nPathStout TopoStout\nStoutMeasSteps 6\nStoutMeasInterval 2\nStoutMeasEach 1\n'
 }
 run () { # dir build(ref_1r..) exe gpus   (input file 'input' and data already in dir)
 	local d=$1 b=$2 exe=$3 gpus=$4
@@ -95,5 +97,10 @@ for x in dd inv; do
 	run $JR/${x}_new_1r new_1r $(exe $x) 1 & run $JR/${x}_ref_2r ref_2r $(exe $x) 2,3 & wait
 	run $JR/${x}_new_2r new_2r $(exe $x) 2,3
 done
+echo "== hex_smearing_test 2 12345, REF/NEW 1r"
+for v in ref new; do mkdir -p $JR/hex_$v; done
+( cd $JR/hex_ref; CUDA_VISIBLE_DEVICES=0 timeout 600 ${B[ref_1r]}/hex_smearing_test 2 12345 > out.txt 2> err.txt; echo "   hex_ref exit $?" ) &
+( cd $JR/hex_new; CUDA_VISIBLE_DEVICES=1 timeout 600 ${B[new_1r]}/hex_smearing_test 2 12345 > out.txt 2> err.txt; echo "   hex_new exit $?" ) &
+wait
 echo "end $(date -u +%FT%TZ)"
 python3 $REPO/tests/regression/compare_regression.py $JR 2>&1 || true

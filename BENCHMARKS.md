@@ -10,7 +10,12 @@ Owner: validator. Every SLURM job of the project is logged here.
 | 2026-11-28 11:52 | 65414476 | 1×4 | 0:03 | dbg | P0 regression suite (REF master vs NEW) | FAILED: tools/test inputs lack the now-mandatory TopoMeasuresSettings group (wrapper fixed) |
 | 2026-11-28 11:53 | 65414899 | 1×4 | 0:42 | dbg | P0 regression suite, retry | FAILED: seed conf not saved (needs SaveAllAtEnd 1; wrapper fixed) |
 | 2026-11-28 11:54 | 65414960 | 1×4 | 4:23 | dbg | P0 regression suite REF master 7aef349 vs NEW (8^4, 1r/2r) | PASSED (NEW == REF bit-for-bit); 2 pre-existing tool bugs, see 0.2b |
-| 2026-11-28 12:02 | 65415171 | 2×4 | (running) | dbg | P0 scaling 24^4 1/2 GPU, 24^3x32 4/8 GPU; PGI_ACC_TIME + nsys 2023.2 profiles | see 0.4, 0.5 |
+| 2026-11-28 12:02 | 65415171 | 2×4 | 14:07 | dbg | P0 scaling 24^4 1/2 GPU, 24^3x32 4/8 GPU; PGI_ACC_TIME + nsys 2023.2 profiles | done, see 0.4, 0.5 (nsys 2023.2 run: 1 rank segfault) |
+| 2026-11-28 12:16 | 65416156 | 1×4 | 5:29 | dbg | P0 node throughput: 4 concurrent 1-GPU and 2 concurrent 2-GPU 24^4 streams | 3.3× more traj/node-h with 4×1 GPU, see 0.6 |
+| 2026-11-28 12:27 | 65416571 | 1×4 | — | dbg | DoRevTest after 36a8db5 (standalone) | cancelled before start, merged into 65416942 |
+| 2026-11-28 12:29 | 65416670 | 1×1 | — | dbg | 8^4 thermalisation (standalone) | cancelled before start, merged into 65416942 |
+| 2026-11-28 12:39 | 65416942 | 1×4 | 4:11 | dbg | reference data (24^4, 8^4 charged TLSM/DBW2, 1r/2r) + 8^4 thermalisation + DoRevTest 1r/2r DP/SP | all done; rev_2r_sp re-run in the same allocation (REMEZ for residue_md 1e-4 missing at first) |
+| 2026-11-28 12:51 | 65417738 | 1×4 | (queued) | dbg | regression REF quda-port 42d21b2 vs NEW = 42d21b2 + wip/toolchain 6e7c3a6 ('!parity' → '(1-parity)') | pending |
 
 ## Pre-existing data (not from this project's jobs)
 
@@ -23,6 +28,11 @@ from an equilibrated conf, MD time per trajectory:
 | nvhpc 24.5 + HPC-X 2.19    | 44.3 s | 23.4 s | — | 11.8 s | **no** (ΔH ~ 1e7, plaq -5e-4) |
 
 Same file, stout 1 GPU (old stack): 36.1 s/traj MD.
+
+Note on the user's data (seen while copying, nothing modified): in `new_LCP/L24_T24_b3.750`, `run1/save_conf` and
+`run3/save_conf` are truncated (184,549,376 bytes instead of 191,113,4xx for a 24^4 ILDG conf; run2/run4 are fine) and
+the last restarts of those streams failed with `Error in reading file: ../../src/OpenAcc/io.c ,627` (logs 19250243,
+18739192). Restarting them needs the last `stored_conf.*` (7000 for run1); gauge_obs lines after it would be orphaned.
 
 ## Phase 0 baseline
 
@@ -130,3 +140,128 @@ Start conf check: plaquette/rectangle of `stored_conf.07000` read by this build 
 | 7006 | -0.0467 | 0.5401629693 | 37.72 | 43.83 | 67616 / 62437 / 2630 / 2549 |
 | 7007 | +0.1214 | 0.5399625243 | 37.81 | 43.91 | 67800 / 62616 / 2632 / 2552 |
 | 7008 | +0.0313 | 0.5401705461 | 37.70 | 43.80 | 67625 / 62436 / 2640 / 2549 |
+
+### 0.4 Where the time goes: 24^4, 4 GPUs (jobs 65414300, 65415171)
+
+Wall-clock budget per trajectory (unprofiled runs of 0.3; CG counts and `Timing Loops` printed by the code):
+
+| part | s/traj | share of 43.9 s | source |
+|------|--------|-----------------|--------|
+| multishift CG, all inversions (MD 62.4k + first 2.6k + last 2.5k iterations × 0.551 ms) | **37.3** | **85%** | `Timing Loops` lines, CG-M-iters |
+| everything else in MD + setup + Metropolis (gauge force, fermion force outer products, stout forward and chain rule, momentum/link updates, actions) | 3.6 | 8% | update 40.9 s − CG |
+| gauge MD part of that: ipdot 3.1 ms + halo 2.0 ms + update 0.3 ms per gauge sub-step | ≈0.8 | 2% | GIPD*/GCOMM*/GMS*/GME* in md_diagnostics |
+| gauge observables + save_conf every trajectory (191 MB) | 1.3 | 3% | total − update, no-meas run |
+| cooling (120 steps) + topological charge | 1.7 | 4% | meas − no-meas |
+
+GPU view (PGI_ACC_TIME with CUPTI, rank 0, 2 trajectories, `tests/baseline/profile_breakdown.py --acc`; the profiler
+slows MD to 73 s/traj, the device times below are CUPTI GPU times):
+
+| phase | GPU kernel s/traj | % of kernel time | top kernels |
+|-------|-------------------|------------------|-------------|
+| solver: Dirac Deo/Doe (bulk + 2 boundary kernels each) | 9.84 | 59.8 | acc_Doe_bulk 13.2%, acc_Deo_bulk 11.5%, acc_Doe_d3m 9.1% |
+| solver: BLAS/linalg (multishift updates, reductions) | 4.73 | 28.7 | multiple_combine_in1_minus_in2x_factor_back_into_in1 7.3%, multiple1_combine_... 5.5%, real_scal_prod_loc_1Dcut 3.7% |
+| gauge force (TLSM staples, ipdot) | 0.99 | 6.0 | improved staples typeA/B/C (d3c) ~0.9% each |
+| stout force chain rule (sigma, lambda) | 0.33 | 2.0 | compute_sigma 1.7% |
+| measurements/action | 0.26 | 1.6 | check_unitarity_device |
+| link/momentum update | 0.18 | 1.1 | set_su3_soa_to_zero, mom_exp_times_conf |
+| fermion force outer products | 0.12 | 0.7 | direct_product_of_fermions_into_auxmat |
+| stouting (forward) | 0.01 | 0.1 | exp_minus_QA_times_conf |
+| **total GPU kernel time** | **16.45** | 100 | vs 37.3 s of MD wall: GPU busy ≈ 44% |
+| small host<->device transfers inside compute regions | 14.4 | — | 10.7 s in fermion_matrix.c, 3.6 s in fermionic_utilities.c |
+
+Findings:
+- The solver is ~90% of the GPU work and ~85% of the wall time; fermion force, gauge force and stouting together are
+  <10%. QUDA's multishift CG is the first and by far the largest target.
+- The OpenACC solver is **latency bound**, not bandwidth bound: per CG iteration rank 0 launches 6 Dirac kernels of
+  20-30 us each (bulk 26-30 us, boundary slices 19-20 us for 1/6 of the volume) plus ~10 BLAS/reduction kernels, and
+  every Deo/Doe compute region does a copyin + copyout of a few kB (12-15 us each, 139k launches per 2 traj; probably the
+  loop indices declared outside the `#pragma acc kernels ... async(1)` regions in src/OpenAcc/fermion_matrix.c, which
+  `kernels` copies in and out implicitly — not verified, for the solver owner). Reductions go through MPI_Allreduce every iteration.
+- Halo exchange inside the node goes through OpenMPI smcuda (CUDA IPC peer copies, ~111 kB each) — PtoP memcpy in the
+  nsys 2023.2 profile.
+- Profiling tools: SDK 20.9 nsys 2020.3 records **no CUDA data** with driver 535 (empty report); nsys 2023.2
+  (cuda/12.2 module) works but one rank segfaulted mid-trajectory (partial report used only to cross-check kernel
+  durations); PGI_ACC_TIME needs the SDK CUPTI (`.../20.9/cuda/11.0/extras/CUPTI/lib64`) on LD_LIBRARY_PATH,
+  otherwise ("libcupti.so not found") it reports host-side elapsed times only (this is why
+  `hex_discr/perf/bench_summary.py`, which reads only `device time` lines, summed just 5.6 s).
+
+### 0.5 Scaling of the old stack (job 65415171; no cooling; same start confs, seed 12345)
+
+24^4 (new_LCP setup, start conf 7000), split along z:
+
+| GPUs | build | MD s/traj | update s/traj | total s/traj | CG ms/iter | CG-M iters/traj | speed-up (total) vs 1 GPU |
+|------|-------|-----------|---------------|--------------|------------|-----------------|---------------------------|
+| 1 | build_24c24_1r (LOC 24^4) | 46.76 | 51.09 | 52.65 | 0.611 | 67826 | 1.00 |
+| 2 | build_24c24_2r (LOC 24^3x12) | 43.06 | 47.24 | 48.67 | 0.612 | 67774 | 1.08 |
+| 4 | build_24c24_4r (LOC 24^3x6), job 65414300 | 37.31 | 40.89 | 42.15 | 0.551 | 67624 | 1.25 |
+
+(the 1- and 2-GPU runs shared node lrdn2042, on different GPUs.) The cost per CG iteration is almost independent of
+the number of GPUs: going from 1 to 4 GPUs on one node gains 25% for 4× the GPUs (parallel efficiency 31%).
+
+24^3x32 (`finita_taglia/L24_T32_b3.86847/run1`: beta 3.86847, am_l 0.005383, am_s 0.037884, otherwise the same
+algorithm; start conf `stored_conf.51600`, copied to `runs/baseline_24c32/ref`; split along t):
+
+| GPUs | nodes | build | MD s/traj | total s/traj | CG ms/iter | CG-M iters/traj | node-h per traj |
+|------|-------|-------|-----------|--------------|------------|-----------------|-----------------|
+| 4 | 1 | build_24c32_4r (LOC 24^3x8) | 83.31 ± 0.78 | 92.25 | 0.586 | 147336 | 0.0256 |
+| 8 | 2 | build_24c32_8r (LOC 24^3x4) | 270.68 | 296.03 | 1.859 | 149171 | 0.164 |
+| production history, 4 GPU (last 500 traj) | 1 | — | 83.99 | 94.41 | — | 148223 | 0.0262 |
+
+Going off-node makes a trajectory **3.2× slower** (6.4× more node-hours). Cause, from `--mca btl_base_verbose 30`:
+the OpenMPI 3.1.5 bundled with nvhpc 20.9 has no UCX (pml ob1/cm only), its `openib` BTL fails to initialise on the
+Leonardo mlx5 HCAs ("error initializing an OpenFabrics device", `select: init of component openib returned failure`),
+so inter-node traffic goes through the **TCP BTL** (over enp1s0f0 / IPoIB ib0), with CUDA-aware staging through the host.
+Intra-node uses smcuda (CUDA IPC). Also seen: `vader` CMA single-copy disabled (ptrace restrictions).
+Start-conf checks: plaquette of `stored_conf.51600` = 0.560477125617987904, bit-identical to the production gauge_obs.
+
+### 0.6 Node throughput with independent streams (job 65416156; 24^4, production measurements on, 3 traj each)
+
+The user runs 4 independent streams (`new_LCP/L24_T24_b3.750/run1..run4`), each on a full node (4 GPUs). Same node
+(lrdn1974), concurrent streams with different seeds, from conf 7000:
+
+| layout per node | MD s/traj | total s/traj per stream | traj per node-hour | vs production layout |
+|-----------------|-----------|-------------------------|--------------------|----------------------|
+| 1 stream × 4 GPUs (job 65414300) | 37.71 | 43.88 | 82 | 1.00 |
+| 2 streams × 2 GPUs | 43.13 / 43.12 | 50.34 / 50.31 | 143 | 1.74 |
+| **4 streams × 1 GPU** | 46.72 / 46.58 / 46.76 / 46.74 | 53.89 / 53.76 / 53.89 / 53.89 | **268** | **3.26** |
+
+Concurrent 1-GPU streams do not slow each other down (MD 46.7 s, as for a 1-GPU run alone; total +1 s/traj from
+4 concurrent 191 MB conf saves). All 18 trajectories accepted; per-stream rms dH 0.02-0.15. With the old stack
+and no code change, running the 4 streams as 4 single-GPU jobs on one node gives 3.3× the trajectories per node-hour
+of the current layout. This is also the bar any QUDA multi-GPU solution has to beat on 24^4.
+
+## MD reversibility after the DoRevTest fix 36a8db5 (job 65416942)
+
+24^4 production setup (conf 7000, seed 4242), `DoRevTest 1`: one trajectory forward, momenta flipped, one
+trajectory back; `Reversibility test: Conf_error / momenta_error` (`update_versatile.c:385-410`). Builds
+`build_24c24_{1r,2r}` rebuilt at 36a8db5 (`sp_alloc_vars.c` regenerated by configure).
+
+| MD precision | ranks | Conf_error | momenta_error |
+|--------------|-------|------------|---------------|
+| double (residue_md 1e-7) | 1 | 6.991e-09 | 1.379e-08 |
+| double (residue_md 1e-7) | 2 | 3.919e-09 | 7.332e-09 |
+| single (`SinglePrecMD 1`, residue_md 1e-4) | 1 | 1.318e-03 | 2.889e-03 |
+| single (`SinglePrecMD 1`, residue_md 1e-4) | 2 | 1.318e-03 | 2.890e-03 |
+
+**The fix works**: before it the test aborted (`conf_acc_bkp` not present on the device, 0.2b); now it runs in both
+precisions on 1 and 2 ranks. DP errors are ~1e-8, i.e. at the level set by the MD CG tolerance (residue_md 1e-7);
+SP MD (with the backward leg done by the DP integrator, as coded at `update_versatile.c:392`) is reversible to ~1e-3.
+
+## Reference data for Phase 2/3 (job 65416942; tests/reference/README.md)
+
+Old stack, `tests/reference/dump_reference.c` linked against `build_24c24_{1r,2r}`, `build_ref8_{1r,2r}`,
+`build_ref8dbw2_{1r,2r}` (commit 36a8db5+). Data in `/leonardo_scratch/large/userexternal/rdionisi/benchmark/reference_data/`
+(24^4: 1.6 GB per rank count; 8^4: 22 MB).
+
+| dataset | plaquette (ReTr/3) | multishift orders md/metro, CG iters, max true rel. residual (target 1e-12) | force replica vs `fermion_force_soloopenacc` |
+|---------|--------------------|------------------------------------------------------------------------------|----------------------------------------------|
+| L24 conf 7000, TLSM, light+strange | 0.53955675003936 (= production gauge_obs) | light 11/13, 1803/1825 it; strange 9/10, 489/493 it; ≤ 9.5e-13 | bit-identical (0.0) |
+| L8 charged (q +2/−1/−1, μ/πT 0.3, E/B quanta), TLSM | 0.54215130914640 (60-traj conf, acc 0.98) | up 10/12, down 10/12 (2 pf), strange 9/10; ≤ 9.1e-13 | bit-identical (0.0) |
+| L8 charged, DBW2 (gauge only) | same conf | — | — |
+
+1 rank vs 2 ranks (`ospref.py cmp`), all files agree: U, V, phases, sources, D_oe/D_eo/M, gauge force (TLSM and
+DBW2) **bit-identical**; multishift solutions rel 1e-14 (24^4) / 1e-13 (8^4); Σ', Σ, fermion force rel 1e-14 / 2e-13.
+Independent numpy checks (`ospref.py check`): plaquette from the dumped U in physical order = OSP to all digits;
+U, V unitary to 1e-15; KS phases in physical x,y,z,t exactly as documented; **the documented D_oe formula applied in
+numpy to (V, θ, χ) reproduces `Doe_chi` to 2e-16 and `M_chi` to 3e-16**, also for the charged flavours with μ and
+E/B fields; forces exactly traceless anti-Hermitian.

@@ -31,13 +31,22 @@ Lead-owned handoff file. Newest session on top.
 ### Task list
 | # | Task | Owner | Status |
 |---|------|-------|--------|
-| 0.1 | Build quda-port HEAD (imports) with the old stack; regression suite; hex_smearing_test | validator | todo |
-| 0.2 | Baseline 24^4 2+1 stout (new_LCP setup) on 1 node / 4 GPU: s/traj, breakdown, acc, ΔH, plaq; nsys | validator | todo |
-| 0.3 | Find and fix why nvhpc 24.5 / 25.11 builds give wrong results | quda-build | todo |
-| 1.1 | Build QUDA (sm_80, MPI, staggered) + staggered tests on 1 GPU and 4 GPU | quda-build | todo |
-| A.1 | ARCHITECTURE.md: hot path, data layouts, phases, halos, MD/RHMC structure | architect | todo |
-| A.2 | QUDA_NOTES.md: mapping of each layout/kernel to QUDA API (develop af7e150) | architect | todo |
-| 2.x | Solver port | — | after 0.x, 1.1, A.x |
+| 0.1 | Build quda-port HEAD (imports) with the old stack; regression suite; hex_smearing_test | validator | **done**: all targets build in 6 geometries; hex test PASSED; `tests/regression/` (replaces the unusable `tools/test`): HEAD bit-identical to master (1-traj DP/SP, multishift, Deo/Doe, 1 & 2 ranks) (a7f3570, d520b4c) |
+| 0.2 | Baseline 24^4 2+1 stout (new_LCP setup) on 1 node / 4 GPU | validator | **done** (f99074f, bb41544, 43dee0f, b1ba099): 43.9 s/traj (prod. meas), MD 37.7 s, acc 8/8, <dH> +0.012; multishift CG = 85% of wall, GPU busy only ~44% (latency bound); 1/2/4 GPU 52.7/48.7/42.2 s; 24^3x32 2 nodes 3.2x SLOWER than 1 node (OpenMPI 3.1.5: openib fails -> TCP) |
+| 0.4 | Toolchain-independent reference data (old stack): smeared conf + phases, Doe/Deo, multishift X_i, fermion & gauge force, 24^4 and 8^4 with charge/mu; `tests/reference/` | validator | format + dump tool committed (`09ff7a8`, OSPREF1); dumps being produced/compared 1r vs 2r |
+| 0.5 | Fix pre-existing master bugs: `DoRevTest` crash (`conf_acc_bkp` not on device) — needed for Phase 3 reversibility; `deo_doe_test` SIGFPE with NRANKS_D3>1 (`proc_per_node` = 0) | lead / validator | DoRevTest fix `36a8db5` (flag set after the allocation that tests it), validator to run it; deo_doe_test todo |
+| 0.3 | Find and fix why nvhpc 24.5 / 25.11 builds give wrong results | quda-build (worktree `wt-toolchain`, branch `wip/toolchain`) | root cause #1 FOUND: nvc >= 24.5 front-end CSE compiles device `u[2*mu + !parity]` as `u[2*mu + parity]`; workaround `6e7c3a6` (`!parity`->`(1-parity)`, 12 files) fixes plaquette and smearing covariance. Root cause #2 open: `compute_sigma()` LEFT_* staples (stout/HEX force chain rule); interim: stouting.c at `-O1 -Minline`. Validator to confirm 6e7c3a6 bit-identical on old stack before merge (docs/BUILD_LEONARDO.md §4) |
+| 1.1 | Build QUDA (sm_80, MPI, staggered) + staggered tests on 1 GPU and 4 GPU | quda-build | QUDA installed (`quda-install`, nvcc 12.4 + gcc 12.2 + HPC-X 2.19, `scripts/leonardo/quda_env.sh`); tests exit 0 on 1 and 4 GPU (job 65414135); docs/BUILD_LEONARDO.md pending |
+| A.1 | ARCHITECTURE.md | architect | done (9c66c12, ff95536, 8ca147a) |
+| A.2 | QUDA_NOTES.md incl. Phase 2 proposal §9 | architect | done (ca26c19, ff95536, 8ca147a) |
+| 2.1 | QUDA multishift behind `UseQuda` switch at `inverter_multishift_wrapper`; host staging; `quda_solver_test` (layout round trip, dslash vs 2·Doe, MatQuda vs 4·M, per-shift residuals) | solver (worktree `wt-solver`, branch `wip/quda-solver`) | implemented (`76959ab`, `09f716d`, `6682697`: `--with-quda`, `src/Quda/`, `docs/QUDA_SOLVER.md`, host-only path for reference-data checks); validation in progress |
+| 2.2 | Mixed precision (double/single, then half if accurate), speed-up | solver | after 2.1 |
+| 3.x | Forces/MD: outer product + stout/HEX chain rule stay custom (QUDA has no smearing-force backprop); gauge force via computeGaugeForceQuda needs a separate resident field (only one gaugePrecise) | — | design after 2.1 |
+
+### Immediate production win found in Phase 0 (no code change)
+Throughput test (job 65416156): 24^4 as four independent 1-GPU streams per node = **268 traj/node-h**
+vs 82 traj/node-h for one 4-GPU stream (3.3x). Until the QUDA path lands, production with several
+independent streams should run 1 GPU per stream. (Told the user 2026-11-28.)
 
 ### Jobs
 See `BENCHMARKS.md` job log.
@@ -45,3 +54,7 @@ See `BENCHMARKS.md` job log.
 ### Open questions for the user
 - Reference setup: `new_LCP/L24_T24_b3.750` is 24^4 (nt=24) although its sbatch job name says
   L24_T32. We use 24^4 as the Phase 0 reference unless told otherwise.
+- (answered 2026-11-28) PT is OUT OF SCOPE for the first QUDA milestone: plain RHMC only; PT
+  builds keep the OpenACC path and are ported later.
+- (answered 2026-11-28) `fermion_flow_meas` keeps OSP's two-link staggered flow operator (it may
+  use QUDA for its inversions later).
