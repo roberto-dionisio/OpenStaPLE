@@ -297,6 +297,63 @@ Physics identical: dH +0.0245/+0.0246, −0.0191/−0.0191, plaquette equal to 1
   tolerance (true residual with OSP's operator ≤ residue_md / residue_metro): QUDA refines each shift in
   double. Force-level comparison: validator.
 
+### 8c. Final Phase 2.2 numbers (job 65436017, commit c924ddf: toolchain fixes merged, no stouting workaround)
+
+Defaults now `QudaDeviceSpinors 1`, `QudaDeviceGauge 1`, `QudaResidualCheck 1`, `QudaReliableDelta 0.1`;
+`QudaSloppyPrecision` is chosen in the input (single recommended for production, see accuracy below).
+Solver tests after the merge: PASS (conf_r1 96, rnd_r1 96, conf_r4 98 checks).
+
+| s/traj (mean of 3, 24^4 production setup) | 1 GPU | 4 GPU |
+|---|---|---|
+| old stack, OSP (BENCHMARKS §0.5) | 52.65 | 42.15 |
+| nvhpc 24.5, OSP (UseQuda 0) | 49.52 | 25.37 |
+| QUDA double, device staging | 42.18 | 17.60 |
+| **QUDA single sloppy, device staging** | **30.96** | **14.81** |
+| QUDA single sloppy, no residual recheck | 30.54 | 14.65 |
+| speed-up single vs OSP same stack / vs old stack | 1.60× / 1.70× | 1.71× / 2.85× |
+
+Per-trajectory QUDA path, single sloppy, 1 GPU: `invertMultiShiftQuda` 20.92 s (70.1k iterations,
+of which ≈ 2.6k from the double refinement), gauge pack 0.07 s, `loadGaugeQuda` from device pointers
+0.013 s (was 0.5 s + 0.3 s D2H), spinors 0.03 s (was 0.84 s), recheck 0.39 s. 4 GPU: 10.56 s solve,
+staging 0.12 s, recheck 0.21 s. Remaining non-solver time: ≈ 10 s/traj on 1 GPU (gauge MD ≈ 5 s, fermion
+force kernels ≈ 2.2 s, setup/Metropolis ≈ 0.8 s, measurements + conf save ≈ 1.5 s).
+Node throughput with four 1-GPU streams: 3600·4/30.96 = 465 traj/node-h (OSP same stack 291, old stack 268).
+
+Accuracy (dH per trajectory, same seed; 1 GPU OSP / QUDA double / QUDA single):
++0.024524 / +0.024561 / +0.024607, −0.019113 / −0.019082 / −0.019033, −0.008974 / −0.008930 / −0.008836;
+4 GPU: +0.047360 / +0.047391 / +0.047414, −0.035029 / −0.035024 / −0.034938, +0.003109 / +0.003136 / +0.003188.
+|ΔdH| ≤ 1.4e-4 for single (≤ 4.5e-5 for double) against rms dH 0.019 / 0.034; plaquettes identical to
+10 digits; all 3+3 trajectories accepted in every variant. The recheck does not change the solutions
+(single with and without recheck: identical dH).
+
+### 8d. Reconstruction (QUDA's own `staggered_invert_test`, jobs 65436033 + 65436138)
+
+24^4 random SU(3) field, QUDA-applied MILC phases, 11 shifts with the masses of the light `approx_md`
+(sqrt(m² + b_i)), tol 1e-7, mean of solves 2-3 (`scripts/quda_solver/job_recon.sh`).
+**Recon 12/8 do not exist for the naive staggered dslash**: QUDA instantiates only 18/13/9
+(`include/instantiate.h:159-162`, `ReconstructStaggered`); 12 and 8 abort with "Unsupported reconstruct type".
+Recon 13/9 = 12/8 plus a phase: with `QUDA_STAGGERED_PHASE_MILC` the third row is multiplied by QUDA's
+own MILC sign at that link (static phasing, `include/gauge_field_order.h:1305-1383`); dynamic (arbitrary
+U(1)) phasing exists only for phase type NO, which naive staggered does not instantiate
+(`lib/dslash_staggered.hpp:52-75`).
+
+| time per multishift [s] (iterations) | 1 GPU double | 1 GPU single | 1 GPU half | 4 GPU double | 4 GPU single | 4 GPU half |
+|---|---|---|---|---|---|---|
+| recon 18 | 0.721 (1519) | 0.538 (1920) | 0.529 (2877) | 0.304 | 0.274 | 0.335 |
+| recon 13 | 0.582 | 0.442 (1925) | 0.449 | 0.267 | 0.238 | 0.335 |
+| precise 18, sloppy 13 | 0.584 | 0.446 | 0.457 | 0.266 | 0.239 | 0.331 |
+| precise 18, sloppy 9 | 0.509 | 0.429 (2150) | 0.440 | 0.253 | 0.257 | 0.351 |
+| recon 9 | 0.507 | 0.421 | 0.429 | 0.251 | 0.255 | 0.349 |
+
+Single sloppy with recon-13 sloppy links would save ≈ 18% of the solver on 1 GPU (13% on 4 GPUs), i.e.
+≈ 3.7 s of the 30.96 s trajectory (≈ 12%; ≈ 1.4 s = 9% on 4 GPUs). It needs the links in QUDA's MILC
+convention: physical dimension order (QUDA dim 3 = t, comms split on the dim holding OSP's logical d3),
+a site permutation in pack/unpack, QUDA-applied MILC phases with anti-periodic T, and the ε(x) = ±1
+transformation of sources and solutions (QUDA_NOTES §1.3); possible only for flavours with Charge = 0
+and μ = 0 (all of the production 2+1 runs), the charged/μ flavours keep recon 18. Not implemented:
+gain real but moderate; decision for the lead (estimate: one session including validation).
+Half precision is never faster than single here (≈ 1.5× the iterations).
+
 ## 7. Open problems
 
 - (resolved) Full RHMC with StoutSteps > 0 on nvhpc 24.5 needed the `stouting.c` workaround until
@@ -313,6 +370,9 @@ Physics identical: dH +0.0245/+0.0246, −0.0191/−0.0191, plaquette equal to 1
 
 | date (UTC) | job id | nodes | wall | purpose | result |
 |---|---|---|---|---|---|
+| 2026-11-28 17:48-18:03 | 65436017 | 1 (4 GPU) | 15:00 | final 2.2: solver tests after merge; trajectories OSP / QUDA double / single / single-no-recheck, 1 and 4 GPU | tests PASS; §8c |
+| 2026-11-28 17:48-17:49 | 65436033 | 1 (4 GPU) | ~1:20 | QUDA staggered_invert_test multishift recon 18/12/8 × double/single/half, 1 and 4 GPU | recon 18 timed; 12/8 not instantiated for naive staggered (abort) |
+| 2026-11-28 17:50-18:03 | 65436138 | 1 (4 GPU) | ~6:00 | same with recon 13/9 (and 18/13, 18/9 pairs) | §8d |
 | 2026-11-28 13:32-13:43 | 65421296 | 1 (4 GPU) | 11:00 | device-pointer spinors/gauge tests, reliable_delta sweep 0.01/0.1/0.3, trajectories device spinors double/single, 1 and 4 GPU | all tests PASS (98/100 checks); §8b |
 | 2026-11-28 13:21-13:29 | 65420907 | 1 (4 GPU) | 7:16 | Phase 2.2 profile: 3 production traj 24^4, UseQuda 0/1, 1 GPU (two concurrent runs) and 4 GPU | §8; UseQuda 0 4-GPU run again segfaults in MPI_Finalize after the last trajectory |
 | 2026-11-28 13:13-13:17 | 65420272 | 1 (4 GPU) | 3:36 | after toolchain fix #1: quda_solver_test conf r1/r2/r4 + Wilson r2; HMC 1 traj UseQuda 0 vs 1 on 1 and 4 GPUs | all PASS; HMC: ΔH agrees to 3e-5, plaquette to 3e-12; UseQuda 0 4-rank segfault in MPI_Finalize (pre-existing) |
