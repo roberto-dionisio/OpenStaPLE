@@ -229,6 +229,37 @@ Builds with the fix (+ `stouting.c` at `-O1 -Minline` for `quda_r1`/`quda_r4`,
   (UCX CUDA transport cleanup after `acc_shutdown` destroyed the context): OSP's `cleanup()` order
   with HPC-X, pre-existing and unrelated to QUDA (the UseQuda 1 run exits cleanly).
 
+## 8. Phase 2.2: profile of a production trajectory (job 65420907, commit 8ee9ea8)
+
+24^4, production setup (`new_LCP` conf 7000, light 2 pf + strange 1 pf, NmdSteps 14, GaugeSubSteps 5,
+residue_md 1e-7, residue_metro 1e-8, 2 stout), 3 trajectories, same seed, no cooling measurement,
+nvhpc 24.5 + HPC-X build with toolchain fix #1 and `stouting.c` at `-O1`
+(`scripts/quda_solver/setup_prof.sh`, `job_prof.sh`; run dirs `runs/quda_solver/prof_r{1,4}_q{0,1}`).
+QUDA: double precision, host staging. Values per trajectory, mean of trajectories 2-3 (tuned).
+Physics identical: dH +0.0245/+0.0246, −0.0191/−0.0191, plaquette equal to 10 digits.
+
+| | 1 GPU OSP | 1 GPU QUDA | 4 GPU OSP | 4 GPU QUDA |
+|---|---|---|---|---|
+| **total s/traj** | **49.53** | **44.4** | **25.35** | **18.4** |
+| update (MD setup + MD + Metropolis) | 48.08 | 42.95 | 24.10 | 17.2 |
+| MD | 44.12 | 39.46 | 22.05 | 15.74 |
+| multishift solves, all (CG-M iterations ≈ 67.5k) | ≈39.6 (0.583 ms/it) | 34.8 | ≈21.2 (0.314 ms/it) | 14.6 |
+| — of which `invertMultiShiftQuda` (QUDA ms/it) | | 32.75 (0.485) | | 13.6 (0.202) |
+| — host staging: gauge pack + D2H + `loadGaugeQuda` (28 loads) | | 0.07 + 0.28 + 0.48 | | 0.02 + 0.09 + 0.20 |
+| — spinor in (pack + D2H) / out (H2D + unpack + halo) | | 0.12 / 0.72 | | 0.05 / 0.41 |
+| — residual recheck with OSP's operator | | 0.39 | | 0.21 |
+| fermion force without solves: smearing / outer products+phases / stout chain rule + TA | | 0.27 / 0.61 / 1.29 | | 0.15 / 0.22 / 0.65 |
+| gauge MD (308 TLSM gauge forces, 16 ms each on 1 GPU; link/momentum updates) | ≈5 | 5.05 | ≈1.2 | 1.22 |
+| setup + Metropolis without solves (power method, smearing, actions) | | 0.8 | | 0.3 |
+| measurements (plaquette etc.) + conf save | 1.45 | 1.45 | 1.25 | 1.2 |
+
+- The solver is still 74% of the trajectory with QUDA; QUDA's CG-M is 1.2× (1 GPU) and 1.55× (4 GPU)
+  faster per iteration than OSP's. Host staging + recheck cost 2.1 s (4.7%) on 1 GPU, 1.0 s (5.3%) on 4.
+- The new stack alone (nvhpc 24.5 + HPC-X, CUDA-aware UCX) already makes OSP's 4-GPU run 1.66× faster
+  than the old stack (25.35 vs 42.15 s, BENCHMARKS §0.5); the 1-GPU run is 6% faster (49.5 vs 52.7 s).
+- Order of the next steps from this table: mixed precision of the MD solves (largest share), then the
+  host staging (≈5%), then the non-solver parts (gauge force 11% on 1 GPU: not in this task).
+
 ## 7. Open problems
 
 - Full RHMC with StoutSteps > 0 on nvhpc 24.5 needs the `stouting.c` workaround until miscompile
@@ -245,6 +276,7 @@ Builds with the fix (+ `stouting.c` at `-O1 -Minline` for `quda_r1`/`quda_r4`,
 
 | date (UTC) | job id | nodes | wall | purpose | result |
 |---|---|---|---|---|---|
+| 2026-11-28 13:21-13:29 | 65420907 | 1 (4 GPU) | 7:16 | Phase 2.2 profile: 3 production traj 24^4, UseQuda 0/1, 1 GPU (two concurrent runs) and 4 GPU | §8; UseQuda 0 4-GPU run again segfaults in MPI_Finalize after the last trajectory |
 | 2026-11-28 13:13-13:17 | 65420272 | 1 (4 GPU) | 3:36 | after toolchain fix #1: quda_solver_test conf r1/r2/r4 + Wilson r2; HMC 1 traj UseQuda 0 vs 1 on 1 and 4 GPUs | all PASS; HMC: ΔH agrees to 3e-5, plaquette to 3e-12; UseQuda 0 4-rank segfault in MPI_Finalize (pre-existing) |
 | 2026-11-28 12:57-12:58 | 65418799 | 1 (4 GPU) | 0:56 | quda_ref_check vs tests/reference (L8 charged, L24), 1/2/4 ranks, double + single, physical order | all 10 runs PASS (§6b) |
 | 2026-11-28 12:30-12:52 | 65416562 | 1 (4 GPU) | 22:07 (cancelled when done) | quda_solver_test 24^4 conf/random-charged conf on 1/2/4 ranks (TLSM builds quda_r{1,2,4}); 1-traj HMC UseQuda 0/1 | first round: all layout/dslash/Mat checks pass, mixed-precision QUDA true_res bookkeeping bug found; after the fix all 6 runs PASS; HMC aborted in RA range check (nvhpc 24.5 smearing) |

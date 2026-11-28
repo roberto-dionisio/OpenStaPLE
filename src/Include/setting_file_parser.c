@@ -506,6 +506,9 @@ int read_inv_tricks_info(inv_tricks *invinfo,char filelines[MAXLINES][MAXLINELEN
 	const int qudaSloppyPrecisionDef = 0;
 	const double qudaReliableDeltaDef = 0.1;
 	const int qudaVerbosityDef = 1;
+	const int qudaDeviceSpinorsDef = 0;
+	const int qudaDeviceGaugeDef = 0;
+	const int qudaResidualCheckDef = 1;
 
 	const char singlePInvAccelMultiInv_comment[] = "# At present, multishift inverter is faster. Keep 0 or delete.";
 	const char useQuda_comment[] = "# 1: multishift CG through QUDA (needs a build configured --with-quda), 0: OpenACC CG-M.";
@@ -519,7 +522,10 @@ int read_inv_tricks_info(inv_tricks *invinfo,char filelines[MAXLINES][MAXLINELEN
 									(par_info){(void*) &(invinfo->useQuda),TYPE_INT,"UseQuda", (const void*) &useQudaDef,useQuda_comment},
 									(par_info){(void*) &(invinfo->qudaSloppyPrecision),TYPE_INT,"QudaSloppyPrecision", (const void*) &qudaSloppyPrecisionDef,qudaSloppyPrecision_comment},
 									(par_info){(void*) &(invinfo->qudaReliableDelta), TYPE_DOUBLE, "QudaReliableDelta", (const void*)&qudaReliableDeltaDef,NULL},
-									(par_info){(void*) &(invinfo->qudaVerbosity),TYPE_INT,"QudaVerbosity", (const void*) &qudaVerbosityDef,NULL}};
+									(par_info){(void*) &(invinfo->qudaVerbosity),TYPE_INT,"QudaVerbosity", (const void*) &qudaVerbosityDef,NULL},
+									(par_info){(void*) &(invinfo->qudaDeviceSpinors),TYPE_INT,"QudaDeviceSpinors", (const void*) &qudaDeviceSpinorsDef,NULL},
+									(par_info){(void*) &(invinfo->qudaDeviceGauge),TYPE_INT,"QudaDeviceGauge", (const void*) &qudaDeviceGaugeDef,NULL},
+									(par_info){(void*) &(invinfo->qudaResidualCheck),TYPE_INT,"QudaResidualCheck", (const void*) &qudaResidualCheckDef,NULL}};
 
 	return scan_group_NV(sizeof(iip)/sizeof(par_info),iip, filelines, startline, endline);
 }
