@@ -15,7 +15,8 @@ Owner: validator. Every SLURM job of the project is logged here.
 | 2026-11-28 12:27 | 65416571 | 1×4 | — | dbg | DoRevTest after 36a8db5 (standalone) | cancelled before start, merged into 65416942 |
 | 2026-11-28 12:29 | 65416670 | 1×1 | — | dbg | 8^4 thermalisation (standalone) | cancelled before start, merged into 65416942 |
 | 2026-11-28 12:39 | 65416942 | 1×4 | 4:11 | dbg | reference data (24^4, 8^4 charged TLSM/DBW2, 1r/2r) + 8^4 thermalisation + DoRevTest 1r/2r DP/SP | all done; rev_2r_sp re-run in the same allocation (REMEZ for residue_md 1e-4 missing at first) |
-| 2026-11-28 12:51 | 65417738 | 1×4 | (queued) | dbg | regression REF quda-port 42d21b2 vs NEW = 42d21b2 + wip/toolchain 6e7c3a6 ('!parity' → '(1-parity)') | pending |
+| 2026-11-28 12:52 | 65417738 | 1×4 | 0:12 | dbg | regression REF quda-port 42d21b2 vs NEW = 42d21b2 + wip/toolchain 6e7c3a6 | aborted: MeasStout 1 in the inputs crashes (pre-existing, see below); MeasStout made a separate step |
+| 2026-11-28 12:52 | 65417986 | 1×4 | 4:38 | dbg | same, retry | **PASSED**: NEW bit-identical to REF |
 
 ## Pre-existing data (not from this project's jobs)
 
@@ -265,3 +266,26 @@ Independent numpy checks (`ospref.py check`): plaquette from the dumped U in phy
 U, V unitary to 1e-15; KS phases in physical x,y,z,t exactly as documented; **the documented D_oe formula applied in
 numpy to (V, θ, χ) reproduces `Doe_chi` to 2e-16 and `M_chi` to 3e-16**, also for the charged flavours with μ and
 E/B fields; forces exactly traceless anti-Hermitian.
+
+## Validation of wip/toolchain 6e7c3a6 ('2*mu + !parity' → '2*mu + (1-parity)', nvhpc ≥ 24.5 workaround), old stack (job 65417986)
+
+REF = quda-port 42d21b2 (git archive), NEW = 42d21b2 + `git diff 5cf95b5..6e7c3a6 -- src` (= the merge; 12 files),
+`tests/regression/build_pair.sh toolchain HEAD merge:wip/toolchain`, then
+`REFSRC=.../toolchain/ref NEWSRC=.../toolchain/new sbatch tests/regression/job_regression.sh`. 8^4, 1 and 2 ranks.
+The suite now also measures cooled topological charge after the trajectory (MeasCool, `Meas/gauge_meas.c`) and runs
+`hex_smearing_test 2 12345` for REF and NEW.
+
+| test | REF vs NEW 1 rank | REF vs NEW 2 ranks |
+|------|-------------------|--------------------|
+| main dp / sp (1 traj no-random: actions, plaq, rect, Polyakov, dH) | bit-identical | bit-identical |
+| cooled topology after the trajectory (TopoCool), dp / sp | bit-identical | bit-identical |
+| hex_smearing_test 2 12345 | identical output, PASSED | — |
+| inverter_multishift_test dp / sp (15 shifts) | bit-identical | bit-identical |
+| deo_doe_test dp / sp | 2e-16 / bit-identical (REF generates the vector in memory, NEW reads its %.18f copy) | pre-existing SIGFPE (both) |
+| DoRevTest dp / sp | identical errors (4.414e-05 / 1.965e-04, residue_md 1e-4) | — |
+
+**PASS**: on the old stack the workaround changes no result. Not covered by the suite: PT (`HPT_utilities.c`, needs a
+NREPLICAS>1 build), topological action force (`topological_force.c`, needs TopoAct and a potential), and the
+stout topological-charge measurement: `MeasStout 1` **aborts in REF and NEW alike** (pre-existing bug, production
+uses MeasStout 0): `FATAL ERROR: data in PRESENT clause was not found on device: name=u`, `Meas/gauge_meas.c:34`
+(`compute_local_topological_charge`), after the isotropic stouting of the measurement.

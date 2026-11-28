@@ -45,7 +45,8 @@ mkset () { # mode(dp|sp) nranks revtest  -> test input on stdout (same substitut
 		$T/test.pg.DPSP.set.proto
 	# the templates predate the mandatory TopoMeasuresSettings group (input parsing aborts without it)
 	# cooling + stout topological charge measured after the trajectory (exercises Meas/gauge_meas.c)
-	printf '\nTopoMeasuresSettings\nMeasCool 1\nPathCool TopoCool\nCoolMeasSteps 20\nCoolMeasInterval 5\nCoolMeasEach 1\nMeasStout 1\nPathStout TopoStout\nStoutMeasSteps 6\nStoutMeasInterval 2\nStoutMeasEach 1\n'
+	# (MeasStout only when MEASSTOUT=1: it aborts in compute_local_topological_charge, see the topo_stout step)
+	printf '\nTopoMeasuresSettings\nMeasCool 1\nPathCool TopoCool\nCoolMeasSteps 20\nCoolMeasInterval 5\nCoolMeasEach 1\nMeasStout %d\nPathStout TopoStout\nStoutMeasSteps 6\nStoutMeasInterval 2\nStoutMeasEach 1\n' ${MEASSTOUT:-0}
 }
 run () { # dir build(ref_1r..) exe gpus   (input file 'input' and data already in dir)
 	local d=$1 b=$2 exe=$3 gpus=$4
@@ -79,6 +80,10 @@ for m in dp sp; do
 	run $JR/main_${m}_ref_2r ref_2r main 2,3 & wait
 	run $JR/main_${m}_new_2r new_2r main 2,3
 done
+
+echo "== topo_stout: MeasStout 1 (stout-smeared topological charge after the trajectory), dp, REF/NEW 1r"
+for v in ref new; do MEASSTOUT=1 prep $JR/topo_stout_$v dp 1 0; done
+run $JR/topo_stout_ref ref_1r main 0 & run $JR/topo_stout_new new_1r main 1 & wait
 
 echo "== mainrev (DoRevTest 1) dp/sp, REF/NEW 1r"
 for m in dp sp; do for v in ref new; do prep $JR/rev_${m}_$v $m 1 1; done

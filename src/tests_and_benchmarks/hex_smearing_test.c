@@ -313,7 +313,7 @@ int main(int argc, char* argv[])
 				single_su3 g, gp, m, t, r;
 				const int ipmu = nnp_openacc[idxh][mu][p];
 				load_su3(&gtr[p], idxh, &g);
-				load_su3(&gtr[!p], ipmu, &gp);
+				load_su3(&gtr[(1-p)], ipmu, &gp);
 				load_su3(&u[2*mu+p], idxh, &m);
 				mat_mul(&t, &g, 0, &m, 0);
 				mat_mul(&r, &t, 0, &gp, 1);
@@ -325,7 +325,7 @@ int main(int argc, char* argv[])
 				single_su3 g, gp, m, t, r;
 				const int ipmu = nnp_openacc[idxh][mu][p];
 				load_su3(&gtr[p], idxh, &g);
-				load_su3(&gtr[!p], ipmu, &gp);
+				load_su3(&gtr[(1-p)], ipmu, &gp);
 				load_su3(&smeared[8*(nsteps-1)+2*mu+p], idxh, &m);
 				mat_mul(&t, &g, 0, &m, 0);
 				mat_mul(&r, &t, 0, &gp, 1);
