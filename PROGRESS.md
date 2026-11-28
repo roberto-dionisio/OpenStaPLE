@@ -30,8 +30,8 @@ Lead-owned handoff file. Newest session on top.
 
 ### PAUSED by the user at 2026-11-28 ~20:05 UTC — how to resume
 1. `squeue --me`; `git log --oneline -5 quda-port wip/quda-solver`; read BENCHMARKS.md tail.
-2. Validator: job 65437638 (validation of wip/quda-solver `8a4167a` device staging + PT old vs new stack) may
-   have finished: analyse `runs/` output, record it; on PASS the lead merges `8a4167a` into quda-port.
+2. Done before the pause: job 65437638 PASS (b3720db): `8a4167a` merged into quda-port (`f4e851f`);
+   PT old vs new stack identical swaps, dS/dc and plaquettes to 1e-14 -> PT production can use nvhpc 24.5.
 3. Solver: Phase 3a (gauge MD on QUDA, `src/Quda/quda_gauge.*`, `quda_shim.cpp`, switch `QudaGaugeMD`)
    is WIP on wip/quda-solver; see TODO(next-session) in docs/QUDA_SOLVER.md. Then 3b recon-13.
 4. Not started: Phase 4 (4D decomposition / runtime geometry), Phase 5 cleanup, Phase 6 ensembles.
@@ -61,7 +61,7 @@ Lead-owned handoff file. Newest session on top.
 | nvhpc 24.5 + HPC-X, OpenACC solver (toolchain fixes) | 49.5 | 25.4 |
 | + QUDA multishift, double sloppy, host staging (merged af337e8) | 44.4 | 18.5 |
 | + QUDA multishift, single sloppy | 33.3 | 15.5 |
-| + device staging (wip/quda-solver 8a4167a, not yet validated) | 30.96 | 14.81 |
+| + device staging (merged f4e851f) | 30.96 | 14.81 |
 QUDA path: solver still 74% of the trajectory; next levers: mixed-precision MD solves, device
 staging (~5%), gauge MD (11% on 1 GPU, Phase 3).
 
