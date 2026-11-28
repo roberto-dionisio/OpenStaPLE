@@ -175,6 +175,8 @@ static inline void compute_loc_Lambda(__restrict thmat_soa * const L, // Lambda 
 																			__restrict su3_soa   * const TMP, // parking variable
 																			int idx)
 {
+	d_complex T_00,T_01,T_02,T_10,T_11,T_12,T_20,T_21,T_22; // registers instead of TMP (nvc >= 24.5 miscompiles the TMP store/reload sequence)
+
 
 	double c0 = det_i_times_QA_soa(QA,idx);
 	double c1  = 0.5 * Tr_i_times_QA_sq_soa(QA,idx);
@@ -331,74 +333,74 @@ static inline void compute_loc_Lambda(__restrict thmat_soa * const L, // Lambda 
 	d_complex U22 = conj(U->r0.c0[idx] * U->r1.c1[idx] - U->r0.c1[idx] * U->r1.c0[idx]);
 
 	// B1 computation   (eq. 69)
-	TMP->r0.c0[idx] =b10 -   b11*QA->ic00[idx]                + b12*(QA->ic00[idx]*QA->ic00[idx]
+	T_00 =b10 -   b11*QA->ic00[idx]                + b12*(QA->ic00[idx]*QA->ic00[idx]
 																																	 + QA->c01[idx] *conj(QA->c01[idx])+ QA->c02[idx] *conj(QA->c02[idx]));
-	TMP->r0.c1[idx] =      ( b11*I) *  QA->c01[idx]           + b12*(QA->c02[idx]*conj(QA->c12[idx])+(-1.0*I)*QA->c01[idx]*(QA->ic00[idx]+QA->ic11[idx]));
-	TMP->r0.c2[idx] =      ( b11*I) * QA->c02[idx]            + b12*(-QA->c01[idx] * QA->c12[idx] + ( 1.0*I)* QA->c02[idx] * QA->ic11[idx]);
+	T_01 =      ( b11*I) *  QA->c01[idx]           + b12*(QA->c02[idx]*conj(QA->c12[idx])+(-1.0*I)*QA->c01[idx]*(QA->ic00[idx]+QA->ic11[idx]));
+	T_02 =      ( b11*I) * QA->c02[idx]            + b12*(-QA->c01[idx] * QA->c12[idx] + ( 1.0*I)* QA->c02[idx] * QA->ic11[idx]);
 
-	TMP->r1.c0[idx] =      (-b11*I) * conj(QA->c01[idx])     + b12*(QA->c12[idx]*conj(QA->c02[idx])+(1.0*I)*conj(QA->c01[idx])*(QA->ic00[idx]+QA->ic11[idx]));
-	TMP->r1.c1[idx] =b10 -   b11*QA->ic11[idx]                + b12*( QA->ic11[idx]*QA->ic11[idx]
+	T_10 =      (-b11*I) * conj(QA->c01[idx])     + b12*(QA->c12[idx]*conj(QA->c02[idx])+(1.0*I)*conj(QA->c01[idx])*(QA->ic00[idx]+QA->ic11[idx]));
+	T_11 =b10 -   b11*QA->ic11[idx]                + b12*( QA->ic11[idx]*QA->ic11[idx]
 																																		+QA->c01[idx]*conj(QA->c01[idx]) + QA->c12[idx] * conj(QA->c12[idx]));
-	TMP->r1.c2[idx] =      ( b11*I)*QA->c12[idx]              + b12*((1.0*I)*QA->ic00[idx] * QA->c12[idx] + QA->c02[idx] * conj(QA->c01[idx]));
+	T_12 =      ( b11*I)*QA->c12[idx]              + b12*((1.0*I)*QA->ic00[idx] * QA->c12[idx] + QA->c02[idx] * conj(QA->c01[idx]));
 
 		
-	TMP->r2.c0[idx] =      (-b11*I)*conj(QA->c02[idx])        + b12*((-1.0*I)*QA->ic11[idx]*conj(QA->c02[idx]) - conj(QA->c01[idx]*QA->c12[idx]));
+	T_20 =      (-b11*I)*conj(QA->c02[idx])        + b12*((-1.0*I)*QA->ic11[idx]*conj(QA->c02[idx]) - conj(QA->c01[idx]*QA->c12[idx]));
 
-	TMP->r2.c1[idx] =      (-b11*I)*conj(QA->c12[idx])        + b12*((-1.0*I)*QA->ic00[idx]*conj(QA->c12[idx]) + QA->c01[idx]*conj(QA->c02[idx]));
-	TMP->r2.c2[idx] =b10 +   b11*(QA->ic00[idx]+QA->ic11[idx])+ b12*((QA->ic00[idx]+QA->ic11[idx])*(QA->ic00[idx]+QA->ic11[idx])
+	T_21 =      (-b11*I)*conj(QA->c12[idx])        + b12*((-1.0*I)*QA->ic00[idx]*conj(QA->c12[idx]) + QA->c01[idx]*conj(QA->c02[idx]));
+	T_22 =b10 +   b11*(QA->ic00[idx]+QA->ic11[idx])+ b12*((QA->ic00[idx]+QA->ic11[idx])*(QA->ic00[idx]+QA->ic11[idx])
 																																	 + QA->c02[idx] * conj(QA->c02[idx])+ QA->c12[idx] * conj(QA->c12[idx]));
     
 	// trace computation => tr1 = Tr(Sigma' * B1 * U)
-	d_complex tr1 =    SP->r0.c0[idx]   *  (TMP->r0.c0[idx]*U->r0.c0[idx] + TMP->r0.c1[idx]*U->r1.c0[idx] + TMP->r0.c2[idx]*U20)
-		+   SP->r0.c1[idx]   *  (TMP->r1.c0[idx]*U->r0.c0[idx] + TMP->r1.c1[idx]*U->r1.c0[idx] + TMP->r1.c2[idx]*U20)
-		+   SP->r0.c2[idx]   *  (TMP->r2.c0[idx]*U->r0.c0[idx] + TMP->r2.c1[idx]*U->r1.c0[idx] + TMP->r2.c2[idx]*U20)
-		+   SP->r1.c0[idx]   *  (TMP->r0.c0[idx]*U->r0.c1[idx] + TMP->r0.c1[idx]*U->r1.c1[idx] + TMP->r0.c2[idx]*U21)
-		+   SP->r1.c1[idx]   *  (TMP->r1.c0[idx]*U->r0.c1[idx] + TMP->r1.c1[idx]*U->r1.c1[idx] + TMP->r1.c2[idx]*U21)
-		+   SP->r1.c2[idx]   *  (TMP->r2.c0[idx]*U->r0.c1[idx] + TMP->r2.c1[idx]*U->r1.c1[idx] + TMP->r2.c2[idx]*U21)
-		+   SP->r2.c0[idx]   *  (TMP->r0.c0[idx]*U->r0.c2[idx] + TMP->r0.c1[idx]*U->r1.c2[idx] + TMP->r0.c2[idx]*U22)
-		+   SP->r2.c1[idx]   *  (TMP->r1.c0[idx]*U->r0.c2[idx] + TMP->r1.c1[idx]*U->r1.c2[idx] + TMP->r1.c2[idx]*U22)
-		+   SP->r2.c2[idx]   *  (TMP->r2.c0[idx]*U->r0.c2[idx] + TMP->r2.c1[idx]*U->r1.c2[idx] + TMP->r2.c2[idx]*U22);
+	d_complex tr1 =    SP->r0.c0[idx]   *  (T_00*U->r0.c0[idx] + T_01*U->r1.c0[idx] + T_02*U20)
+		+   SP->r0.c1[idx]   *  (T_10*U->r0.c0[idx] + T_11*U->r1.c0[idx] + T_12*U20)
+		+   SP->r0.c2[idx]   *  (T_20*U->r0.c0[idx] + T_21*U->r1.c0[idx] + T_22*U20)
+		+   SP->r1.c0[idx]   *  (T_00*U->r0.c1[idx] + T_01*U->r1.c1[idx] + T_02*U21)
+		+   SP->r1.c1[idx]   *  (T_10*U->r0.c1[idx] + T_11*U->r1.c1[idx] + T_12*U21)
+		+   SP->r1.c2[idx]   *  (T_20*U->r0.c1[idx] + T_21*U->r1.c1[idx] + T_22*U21)
+		+   SP->r2.c0[idx]   *  (T_00*U->r0.c2[idx] + T_01*U->r1.c2[idx] + T_02*U22)
+		+   SP->r2.c1[idx]   *  (T_10*U->r0.c2[idx] + T_11*U->r1.c2[idx] + T_12*U22)
+		+   SP->r2.c2[idx]   *  (T_20*U->r0.c2[idx] + T_21*U->r1.c2[idx] + T_22*U22);
 
 
 	// B2 computation   (eq. 69)
-	TMP->r0.c0[idx] =b20 -   b21*QA->ic00[idx]                + b22*(QA->ic00[idx]*QA->ic00[idx]
+	T_00 =b20 -   b21*QA->ic00[idx]                + b22*(QA->ic00[idx]*QA->ic00[idx]
 																																	 + QA->c01[idx] *conj(QA->c01[idx])+ QA->c02[idx] *conj(QA->c02[idx]));
-	TMP->r0.c1[idx] =      ( b21*I) *  QA->c01[idx]           + b22*(QA->c02[idx]*conj(QA->c12[idx])+(-1.0*I)*QA->c01[idx]*(QA->ic00[idx]+QA->ic11[idx]));
-	TMP->r0.c2[idx] =      ( b21*I) * QA->c02[idx]            + b22*(-QA->c01[idx] * QA->c12[idx] + ( 1.0*I)* QA->c02[idx] * QA->ic11[idx]);
+	T_01 =      ( b21*I) *  QA->c01[idx]           + b22*(QA->c02[idx]*conj(QA->c12[idx])+(-1.0*I)*QA->c01[idx]*(QA->ic00[idx]+QA->ic11[idx]));
+	T_02 =      ( b21*I) * QA->c02[idx]            + b22*(-QA->c01[idx] * QA->c12[idx] + ( 1.0*I)* QA->c02[idx] * QA->ic11[idx]);
 
-	TMP->r1.c0[idx] =      (-b21*I) * conj(QA->c01[idx])     + b22*(QA->c12[idx]*conj(QA->c02[idx])+(1.0*I)*conj(QA->c01[idx])*(QA->ic00[idx]+QA->ic11[idx]));
-	TMP->r1.c1[idx] =b20 -   b21*QA->ic11[idx]                + b22*( QA->ic11[idx]*QA->ic11[idx]
+	T_10 =      (-b21*I) * conj(QA->c01[idx])     + b22*(QA->c12[idx]*conj(QA->c02[idx])+(1.0*I)*conj(QA->c01[idx])*(QA->ic00[idx]+QA->ic11[idx]));
+	T_11 =b20 -   b21*QA->ic11[idx]                + b22*( QA->ic11[idx]*QA->ic11[idx]
 																																		+QA->c01[idx]*conj(QA->c01[idx]) + QA->c12[idx] * conj(QA->c12[idx]));
-	TMP->r1.c2[idx] =      ( b21*I)*QA->c12[idx]              + b22*((1.0*I)*QA->ic00[idx] * QA->c12[idx] + QA->c02[idx] * conj(QA->c01[idx]));
+	T_12 =      ( b21*I)*QA->c12[idx]              + b22*((1.0*I)*QA->ic00[idx] * QA->c12[idx] + QA->c02[idx] * conj(QA->c01[idx]));
 
-	TMP->r2.c0[idx] =      (-b21*I)*conj(QA->c02[idx])        + b22*((-1.0*I)*QA->ic11[idx]*conj(QA->c02[idx]) - conj(QA->c01[idx]*QA->c12[idx]));
-	TMP->r2.c1[idx] =      (-b21*I)*conj(QA->c12[idx])        + b22*((-1.0*I)*QA->ic00[idx]*conj(QA->c12[idx]) + QA->c01[idx]*conj(QA->c02[idx]));
-	TMP->r2.c2[idx] =b20 +   b21*(QA->ic00[idx]+QA->ic11[idx])+ b22*((QA->ic00[idx]+QA->ic11[idx])*(QA->ic00[idx]+QA->ic11[idx])
+	T_20 =      (-b21*I)*conj(QA->c02[idx])        + b22*((-1.0*I)*QA->ic11[idx]*conj(QA->c02[idx]) - conj(QA->c01[idx]*QA->c12[idx]));
+	T_21 =      (-b21*I)*conj(QA->c12[idx])        + b22*((-1.0*I)*QA->ic00[idx]*conj(QA->c12[idx]) + QA->c01[idx]*conj(QA->c02[idx]));
+	T_22 =b20 +   b21*(QA->ic00[idx]+QA->ic11[idx])+ b22*((QA->ic00[idx]+QA->ic11[idx])*(QA->ic00[idx]+QA->ic11[idx])
 																																	 + QA->c02[idx] * conj(QA->c02[idx])+ QA->c12[idx] * conj(QA->c12[idx]));
 
 	// trace computation => tr2 = Tr(Sigma' * B2 * U)
-	d_complex tr2 =    SP->r0.c0[idx]   *  (TMP->r0.c0[idx]*U->r0.c0[idx] + TMP->r0.c1[idx]*U->r1.c0[idx] + TMP->r0.c2[idx]*U20)
-		+   SP->r0.c1[idx]   *  (TMP->r1.c0[idx]*U->r0.c0[idx] + TMP->r1.c1[idx]*U->r1.c0[idx] + TMP->r1.c2[idx]*U20)
-		+   SP->r0.c2[idx]   *  (TMP->r2.c0[idx]*U->r0.c0[idx] + TMP->r2.c1[idx]*U->r1.c0[idx] + TMP->r2.c2[idx]*U20)
-		+   SP->r1.c0[idx]   *  (TMP->r0.c0[idx]*U->r0.c1[idx] + TMP->r0.c1[idx]*U->r1.c1[idx] + TMP->r0.c2[idx]*U21)
-		+   SP->r1.c1[idx]   *  (TMP->r1.c0[idx]*U->r0.c1[idx] + TMP->r1.c1[idx]*U->r1.c1[idx] + TMP->r1.c2[idx]*U21)
-		+   SP->r1.c2[idx]   *  (TMP->r2.c0[idx]*U->r0.c1[idx] + TMP->r2.c1[idx]*U->r1.c1[idx] + TMP->r2.c2[idx]*U21)
-		+   SP->r2.c0[idx]   *  (TMP->r0.c0[idx]*U->r0.c2[idx] + TMP->r0.c1[idx]*U->r1.c2[idx] + TMP->r0.c2[idx]*U22)
-		+   SP->r2.c1[idx]   *  (TMP->r1.c0[idx]*U->r0.c2[idx] + TMP->r1.c1[idx]*U->r1.c2[idx] + TMP->r1.c2[idx]*U22)
-		+   SP->r2.c2[idx]   *  (TMP->r2.c0[idx]*U->r0.c2[idx] + TMP->r2.c1[idx]*U->r1.c2[idx] + TMP->r2.c2[idx]*U22);
+	d_complex tr2 =    SP->r0.c0[idx]   *  (T_00*U->r0.c0[idx] + T_01*U->r1.c0[idx] + T_02*U20)
+		+   SP->r0.c1[idx]   *  (T_10*U->r0.c0[idx] + T_11*U->r1.c0[idx] + T_12*U20)
+		+   SP->r0.c2[idx]   *  (T_20*U->r0.c0[idx] + T_21*U->r1.c0[idx] + T_22*U20)
+		+   SP->r1.c0[idx]   *  (T_00*U->r0.c1[idx] + T_01*U->r1.c1[idx] + T_02*U21)
+		+   SP->r1.c1[idx]   *  (T_10*U->r0.c1[idx] + T_11*U->r1.c1[idx] + T_12*U21)
+		+   SP->r1.c2[idx]   *  (T_20*U->r0.c1[idx] + T_21*U->r1.c1[idx] + T_22*U21)
+		+   SP->r2.c0[idx]   *  (T_00*U->r0.c2[idx] + T_01*U->r1.c2[idx] + T_02*U22)
+		+   SP->r2.c1[idx]   *  (T_10*U->r0.c2[idx] + T_11*U->r1.c2[idx] + T_12*U22)
+		+   SP->r2.c2[idx]   *  (T_20*U->r0.c2[idx] + T_21*U->r1.c2[idx] + T_22*U22);
 
 	// compute U*Sigma' and store it in TMP overwriting its content which is now useless
-	TMP->r0.c0[idx] = U->r0.c0[idx] * SP->r0.c0[idx]  + U->r0.c1[idx] * SP->r1.c0[idx] + U->r0.c2[idx] * SP->r2.c0[idx];
-	TMP->r0.c1[idx] = U->r0.c0[idx] * SP->r0.c1[idx]  + U->r0.c1[idx] * SP->r1.c1[idx] + U->r0.c2[idx] * SP->r2.c1[idx];
-	TMP->r0.c2[idx] = U->r0.c0[idx] * SP->r0.c2[idx]  + U->r0.c1[idx] * SP->r1.c2[idx] + U->r0.c2[idx] * SP->r2.c2[idx];
+	T_00 = U->r0.c0[idx] * SP->r0.c0[idx]  + U->r0.c1[idx] * SP->r1.c0[idx] + U->r0.c2[idx] * SP->r2.c0[idx];
+	T_01 = U->r0.c0[idx] * SP->r0.c1[idx]  + U->r0.c1[idx] * SP->r1.c1[idx] + U->r0.c2[idx] * SP->r2.c1[idx];
+	T_02 = U->r0.c0[idx] * SP->r0.c2[idx]  + U->r0.c1[idx] * SP->r1.c2[idx] + U->r0.c2[idx] * SP->r2.c2[idx];
 
-	TMP->r1.c0[idx] = U->r1.c0[idx] * SP->r0.c0[idx]  + U->r1.c1[idx] * SP->r1.c0[idx] + U->r1.c2[idx] * SP->r2.c0[idx];
-	TMP->r1.c1[idx] = U->r1.c0[idx] * SP->r0.c1[idx]  + U->r1.c1[idx] * SP->r1.c1[idx] + U->r1.c2[idx] * SP->r2.c1[idx];
-	TMP->r1.c2[idx] = U->r1.c0[idx] * SP->r0.c2[idx]  + U->r1.c1[idx] * SP->r1.c2[idx] + U->r1.c2[idx] * SP->r2.c2[idx];
+	T_10 = U->r1.c0[idx] * SP->r0.c0[idx]  + U->r1.c1[idx] * SP->r1.c0[idx] + U->r1.c2[idx] * SP->r2.c0[idx];
+	T_11 = U->r1.c0[idx] * SP->r0.c1[idx]  + U->r1.c1[idx] * SP->r1.c1[idx] + U->r1.c2[idx] * SP->r2.c1[idx];
+	T_12 = U->r1.c0[idx] * SP->r0.c2[idx]  + U->r1.c1[idx] * SP->r1.c2[idx] + U->r1.c2[idx] * SP->r2.c2[idx];
 
-	TMP->r2.c0[idx] = U20           * SP->r0.c0[idx]  + U21           * SP->r1.c0[idx] + U22           * SP->r2.c0[idx];
-	TMP->r2.c1[idx] = U20           * SP->r0.c1[idx]  + U21           * SP->r1.c1[idx] + U22           * SP->r2.c1[idx];
-	TMP->r2.c2[idx] = U20           * SP->r0.c2[idx]  + U21           * SP->r1.c2[idx] + U22           * SP->r2.c2[idx];
+	T_20 = U20           * SP->r0.c0[idx]  + U21           * SP->r1.c0[idx] + U22           * SP->r2.c0[idx];
+	T_21 = U20           * SP->r0.c1[idx]  + U21           * SP->r1.c1[idx] + U22           * SP->r2.c1[idx];
+	T_22 = U20           * SP->r0.c2[idx]  + U21           * SP->r1.c2[idx] + U22           * SP->r2.c2[idx];
 
 
 	// Gamma computation = tr1*Q + tr2*Q^2 + f1* (U * Sigma') + f2 * (Q * U * Sigma' + U * Sigma' * Q ) = 
@@ -414,43 +416,43 @@ static inline void compute_loc_Lambda(__restrict thmat_soa * const L, // Lambda 
 	// Gamma_22 = U22
 	// first row
 	r0_1 = -tr1 * QA->ic00[idx]   + tr2 * (QA->ic00[idx]*QA->ic00[idx] + QA->c01[idx] *conj(QA->c01[idx])+ QA->c02[idx] *conj(QA->c02[idx]))
-		+ f1 * TMP->r0.c0[idx] + f2  * (-2.0*TMP->r0.c0[idx]*QA->ic00[idx]+(1.0*I)*(QA->c01[idx]*TMP->r1.c0[idx]-conj(QA->c01[idx])*TMP->r0.c1[idx]
-																																								+QA->c02[idx]*TMP->r2.c0[idx]-conj(QA->c02[idx])*TMP->r0.c2[idx]));
+		+ f1 * T_00 + f2  * (-2.0*T_00*QA->ic00[idx]+(1.0*I)*(QA->c01[idx]*T_10-conj(QA->c01[idx])*T_01
+																																								+QA->c02[idx]*T_20-conj(QA->c02[idx])*T_02));
 
 	r1_1 =(tr1*I)*QA->c01[idx]    + tr2 * (QA->c02[idx]*conj(QA->c12[idx])+(-1.0*I)*QA->c01[idx]*(QA->ic00[idx]+QA->ic11[idx]))
-		+ f1 * TMP->r0.c1[idx] + f2  * (-TMP->r0.c1[idx]*(QA->ic11[idx]+QA->ic00[idx])+(1.0*I)*(QA->c01[idx]*(TMP->r0.c0[idx]+TMP->r1.c1[idx])
-																																														+QA->c02[idx]*TMP->r2.c1[idx]-conj(QA->c12[idx])*TMP->r0.c2[idx]));
+		+ f1 * T_01 + f2  * (-T_01*(QA->ic11[idx]+QA->ic00[idx])+(1.0*I)*(QA->c01[idx]*(T_00+T_11)
+																																														+QA->c02[idx]*T_21-conj(QA->c12[idx])*T_02));
 
 	r2_1 =(tr1*I)*QA->c02[idx]    + tr2 * (-QA->c01[idx] * QA->c12[idx] + ( 1.0*I)* QA->c02[idx] * QA->ic11[idx])
-		+ f1 * TMP->r0.c2[idx] + f2  * (QA->ic11[idx]*TMP->r0.c2[idx]+(1.0*I)*(QA->c02[idx]*(TMP->r0.c0[idx]+TMP->r2.c2[idx])+
-																																					 QA->c01[idx]*TMP->r1.c2[idx]+QA->c12[idx]*TMP->r0.c1[idx]));
+		+ f1 * T_02 + f2  * (QA->ic11[idx]*T_02+(1.0*I)*(QA->c02[idx]*(T_00+T_22)+
+																																					 QA->c01[idx]*T_12+QA->c12[idx]*T_01));
 
 	// second row
 	r0_2 = (-tr1*I) * conj(QA->c01[idx])  + tr2*(QA->c12[idx]*conj(QA->c02[idx])+(1.0*I)*conj(QA->c01[idx])*(QA->ic00[idx]+QA->ic11[idx]))
-		+ f1 * TMP->r1.c0[idx] + f2 *(-TMP->r1.c0[idx]*(QA->ic00[idx]+QA->ic11[idx])+(1.0*I)*(-conj(QA->c01[idx])*(TMP->r0.c0[idx]+TMP->r1.c1[idx])  
-																																													+ QA->c12[idx]*TMP->r2.c0[idx] - conj(QA->c02[idx])*TMP->r1.c2[idx]));
+		+ f1 * T_10 + f2 *(-T_10*(QA->ic00[idx]+QA->ic11[idx])+(1.0*I)*(-conj(QA->c01[idx])*(T_00+T_11)  
+																																													+ QA->c12[idx]*T_20 - conj(QA->c02[idx])*T_12));
 
 	r1_2 = -tr1*QA->ic11[idx]   + tr2*( QA->ic11[idx]*QA->ic11[idx]+QA->c01[idx]*conj(QA->c01[idx]) + QA->c12[idx] * conj(QA->c12[idx]))
-		+ f1 * TMP->r1.c1[idx] + f2*(-2.0*TMP->r1.c1[idx]*QA->ic11[idx]+(1.0*I)*(QA->c12[idx]*TMP->r2.c1[idx]-conj(QA->c01[idx])*TMP->r0.c1[idx]+
-																																						 QA->c01[idx]*TMP->r1.c0[idx]-conj(QA->c12[idx])*TMP->r1.c2[idx]));
+		+ f1 * T_11 + f2*(-2.0*T_11*QA->ic11[idx]+(1.0*I)*(QA->c12[idx]*T_21-conj(QA->c01[idx])*T_01+
+																																						 QA->c01[idx]*T_10-conj(QA->c12[idx])*T_12));
 
 	r2_2 = (tr1*I)*QA->c12[idx] + tr2*((1.0*I)*QA->ic00[idx] * QA->c12[idx] + QA->c02[idx] * conj(QA->c01[idx]))
-		+ f1 * TMP->r1.c2[idx] + f2*(QA->ic00[idx]*TMP->r1.c2[idx]+(1.0*I)*(QA->c12[idx]*(TMP->r1.c1[idx]+TMP->r2.c2[idx]) 
-																																				+QA->c02[idx]*TMP->r1.c0[idx]-conj(QA->c01[idx])*TMP->r0.c2[idx]));
+		+ f1 * T_12 + f2*(QA->ic00[idx]*T_12+(1.0*I)*(QA->c12[idx]*(T_11+T_22) 
+																																				+QA->c02[idx]*T_10-conj(QA->c01[idx])*T_02));
 	// third row
 	U20  = (-tr1*I)*conj(QA->c02[idx]) + tr2*((-1.0*I)*QA->ic11[idx]*conj(QA->c02[idx]) - conj(QA->c01[idx]*QA->c12[idx]))
-		+ f1 * TMP->r2.c0[idx] + f2 *(QA->ic11[idx]*TMP->r2.c0[idx]+(-1.0*I)*(conj(QA->c02[idx])*(TMP->r0.c0[idx]+TMP->r2.c2[idx])+
-																																					conj(QA->c01[idx])*TMP->r2.c1[idx]+conj(QA->c12[idx])*TMP->r1.c0[idx]));
+		+ f1 * T_20 + f2 *(QA->ic11[idx]*T_20+(-1.0*I)*(conj(QA->c02[idx])*(T_00+T_22)+
+																																					conj(QA->c01[idx])*T_21+conj(QA->c12[idx])*T_10));
 
 	U21  = (-tr1*I)*conj(QA->c12[idx]) + tr2*((-1.0*I)*QA->ic00[idx]*conj(QA->c12[idx]) + QA->c01[idx]*conj(QA->c02[idx]))
-		+ f1 * TMP->r2.c1[idx] + f2 *(QA->ic00[idx]*TMP->r2.c1[idx]+(1.0*I)*(QA->c01[idx]*TMP->r2.c0[idx]-conj(QA->c02[idx])*TMP->r0.c1[idx]
-																																				 -conj(QA->c12[idx])*(TMP->r1.c1[idx]+TMP->r2.c2[idx])));
+		+ f1 * T_21 + f2 *(QA->ic00[idx]*T_21+(1.0*I)*(QA->c01[idx]*T_20-conj(QA->c02[idx])*T_01
+																																				 -conj(QA->c12[idx])*(T_11+T_22)));
 
 	U22  = tr1*(QA->ic00[idx]+QA->ic11[idx])+ tr2*((QA->ic00[idx]+QA->ic11[idx])*(QA->ic00[idx]+QA->ic11[idx])
 																								 + QA->c02[idx] * conj(QA->c02[idx])+ QA->c12[idx] * conj(QA->c12[idx]))
-		+ f1 * TMP->r2.c2[idx] + f2 *(2.0*(QA->ic00[idx]+QA->ic11[idx])*TMP->r2.c2[idx]+(1.0*I)*(QA->c02[idx]*TMP->r2.c0[idx]+QA->c12[idx]*TMP->r2.c1[idx]
-																																														 -conj(QA->c02[idx])*TMP->r0.c2[idx]
-																																														 -conj(QA->c12[idx])*TMP->r1.c2[idx]));
+		+ f1 * T_22 + f2 *(2.0*(QA->ic00[idx]+QA->ic11[idx])*T_22+(1.0*I)*(QA->c02[idx]*T_20+QA->c12[idx]*T_21
+																																														 -conj(QA->c02[idx])*T_02
+																																														 -conj(QA->c12[idx])*T_12));
 
 	// finally, Lambda = 0.5*(Gamma + Gamma^\dagger) - (1/6)* Id * Tr(Gamma + Gamma^\dagger)
 	// Lambda_00 = (2*re(G00)-re(G11)-re(G22))/3
@@ -480,15 +482,15 @@ static inline void compute_loc_Lambda(__restrict thmat_soa * const L, // Lambda 
 		printf("b20 = (%.18lf) + (%.18lf)*I\n",creal(b20),cimag(b20));
        			
        			
-		printf("(U*SP)_00 = (%.18lf) + (%.18lf)*I \n",creal(TMP->r0.c0[idx]),cimag(TMP->r0.c0[idx]));
-		printf("(U*SP)_01 = (%.18lf) + (%.18lf)*I \n",creal(TMP->r0.c1[idx]),cimag(TMP->r0.c1[idx]));
-		printf("(U*SP)_02 = (%.18lf) + (%.18lf)*I \n",creal(TMP->r0.c2[idx]),cimag(TMP->r0.c2[idx]));
-		printf("(U*SP)_10 = (%.18lf) + (%.18lf)*I \n",creal(TMP->r1.c0[idx]),cimag(TMP->r1.c0[idx]));
-		printf("(U*SP)_11 = (%.18lf) + (%.18lf)*I \n",creal(TMP->r1.c1[idx]),cimag(TMP->r1.c1[idx]));
-		printf("(U*SP)_12 = (%.18lf) + (%.18lf)*I \n",creal(TMP->r1.c2[idx]),cimag(TMP->r1.c2[idx]));
-		printf("(U*SP)_20 = (%.18lf) + (%.18lf)*I \n",creal(TMP->r2.c0[idx]),cimag(TMP->r2.c0[idx]));
-		printf("(U*SP)_21 = (%.18lf) + (%.18lf)*I \n",creal(TMP->r2.c1[idx]),cimag(TMP->r2.c1[idx]));
-		printf("(U*SP)_22 = (%.18lf) + (%.18lf)*I \n",creal(TMP->r2.c2[idx]),cimag(TMP->r2.c2[idx]));
+		printf("(U*SP)_00 = (%.18lf) + (%.18lf)*I \n",creal(T_00),cimag(T_00));
+		printf("(U*SP)_01 = (%.18lf) + (%.18lf)*I \n",creal(T_01),cimag(T_01));
+		printf("(U*SP)_02 = (%.18lf) + (%.18lf)*I \n",creal(T_02),cimag(T_02));
+		printf("(U*SP)_10 = (%.18lf) + (%.18lf)*I \n",creal(T_10),cimag(T_10));
+		printf("(U*SP)_11 = (%.18lf) + (%.18lf)*I \n",creal(T_11),cimag(T_11));
+		printf("(U*SP)_12 = (%.18lf) + (%.18lf)*I \n",creal(T_12),cimag(T_12));
+		printf("(U*SP)_20 = (%.18lf) + (%.18lf)*I \n",creal(T_20),cimag(T_20));
+		printf("(U*SP)_21 = (%.18lf) + (%.18lf)*I \n",creal(T_21),cimag(T_21));
+		printf("(U*SP)_22 = (%.18lf) + (%.18lf)*I \n",creal(T_22),cimag(T_22));
        
 		printf("GAMMA_00  = (%.18lf) + (%.18lf)*I \n",creal(r0_1),cimag(r0_1));
 		printf("GAMMA_01  = (%.18lf) + (%.18lf)*I \n",creal(r1_1),cimag(r1_1));
@@ -509,6 +511,9 @@ static inline void compute_loc_Lambda(__restrict thmat_soa * const L, // Lambda 
 
 
 
+	TMP->r0.c0[idx]=T_00; TMP->r0.c1[idx]=T_01; TMP->r0.c2[idx]=T_02;
+	TMP->r1.c0[idx]=T_10; TMP->r1.c1[idx]=T_11; TMP->r1.c2[idx]=T_12;
+	TMP->r2.c0[idx]=T_20; TMP->r2.c1[idx]=T_21; TMP->r2.c2[idx]=T_22;
 }
 
 
