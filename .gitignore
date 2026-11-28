@@ -7,3 +7,4 @@
 *.pyc
 *.REMEZ
 run
+.DS_Store
