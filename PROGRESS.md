@@ -31,8 +31,10 @@ Lead-owned handoff file. Newest session on top.
 ### Task list
 | # | Task | Owner | Status |
 |---|------|-------|--------|
-| 0.1 | Build quda-port HEAD (imports) with the old stack; regression suite; hex_smearing_test | validator | builds OK (all targets), hex test PASSED (a7f3570); regression suite in progress |
-| 0.2 | Baseline 24^4 2+1 stout (new_LCP setup) on 1 node / 4 GPU | validator | done (f99074f): 43.9 s/traj with production meas, 42.2 s without, MD 37.7 s; 8/8 acc; matches production history. Breakdown + 1/2-GPU + 2-node scaling in progress |
+| 0.1 | Build quda-port HEAD (imports) with the old stack; regression suite; hex_smearing_test | validator | **done**: all targets build in 6 geometries; hex test PASSED; `tests/regression/` (replaces the unusable `tools/test`): HEAD bit-identical to master (1-traj DP/SP, multishift, Deo/Doe, 1 & 2 ranks) (a7f3570, d520b4c) |
+| 0.2 | Baseline 24^4 2+1 stout (new_LCP setup) on 1 node / 4 GPU | validator | **done** (f99074f, bb41544, 43dee0f, b1ba099): 43.9 s/traj (prod. meas), MD 37.7 s, acc 8/8, <dH> +0.012; multishift CG = 85% of wall, GPU busy only ~44% (latency bound); 1/2/4 GPU 52.7/48.7/42.2 s; 24^3x32 2 nodes 3.2x SLOWER than 1 node (OpenMPI 3.1.5: openib fails -> TCP) |
+| 0.4 | Toolchain-independent reference data (old stack): smeared conf + phases, Doe/Deo, multishift X_i, fermion & gauge force, 24^4 and 8^4 with charge/mu; `tests/reference/` | validator | started 12:25 UTC |
+| 0.5 | Fix pre-existing master bugs: `DoRevTest` crash (`conf_acc_bkp` not on device, update_versatile.c:403) — needed for Phase 3 reversibility; `deo_doe_test` SIGFPE with NRANKS_D3>1 (`proc_per_node` = 0) | unassigned | todo |
 | 0.3 | Find and fix why nvhpc 24.5 / 25.11 builds give wrong results | quda-build (worktree `wt-toolchain`, branch `wip/toolchain`) | in progress — blocks every QUDA-linked test |
 | 1.1 | Build QUDA (sm_80, MPI, staggered) + staggered tests on 1 GPU and 4 GPU | quda-build | QUDA installed (`quda-install`, nvcc 12.4 + gcc 12.2 + HPC-X 2.19, `scripts/leonardo/quda_env.sh`); tests exit 0 on 1 and 4 GPU (job 65414135); docs/BUILD_LEONARDO.md pending |
 | A.1 | ARCHITECTURE.md | architect | done (9c66c12, ff95536, 8ca147a) |
@@ -40,6 +42,11 @@ Lead-owned handoff file. Newest session on top.
 | 2.1 | QUDA multishift behind `UseQuda` switch at `inverter_multishift_wrapper`; host staging; `quda_solver_test` (layout round trip, dslash vs 2·Doe, MatQuda vs 4·M, per-shift residuals) | solver (worktree `wt-solver`, branch `wip/quda-solver`) | started 12:15 UTC; GPU validation waits for 0.3 |
 | 2.2 | Mixed precision (double/single, then half if accurate), speed-up | solver | after 2.1 |
 | 3.x | Forces/MD: outer product + stout/HEX chain rule stay custom (QUDA has no smearing-force backprop); gauge force via computeGaugeForceQuda needs a separate resident field (only one gaugePrecise) | — | design after 2.1 |
+
+### Immediate production win found in Phase 0 (no code change)
+Throughput test (job 65416156): 24^4 as four independent 1-GPU streams per node = **268 traj/node-h**
+vs 82 traj/node-h for one 4-GPU stream (3.3x). Until the QUDA path lands, production with several
+independent streams should run 1 GPU per stream. (Told the user 2026-11-28.)
 
 ### Jobs
 See `BENCHMARKS.md` job log.
