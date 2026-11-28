@@ -371,8 +371,8 @@ Half precision is never faster than single here (≈ 1.5× the iterations).
 | date (UTC) | job id | nodes | wall | purpose | result |
 |---|---|---|---|---|---|
 | 2026-11-28 17:48-18:03 | 65436017 | 1 (4 GPU) | 15:00 | final 2.2: solver tests after merge; trajectories OSP / QUDA double / single / single-no-recheck, 1 and 4 GPU | tests PASS; §8c |
-| 2026-11-28 17:48-17:49 | 65436033 | 1 (4 GPU) | ~1:20 | QUDA staggered_invert_test multishift recon 18/12/8 × double/single/half, 1 and 4 GPU | recon 18 timed; 12/8 not instantiated for naive staggered (abort) |
-| 2026-11-28 17:50-18:03 | 65436138 | 1 (4 GPU) | ~6:00 | same with recon 13/9 (and 18/13, 18/9 pairs) | §8d |
+| 2026-11-28 17:48-17:49 | 65436033 | 1 (4 GPU) | 1:19 | QUDA staggered_invert_test multishift recon 18/12/8 × double/single/half, 1 and 4 GPU | recon 18 timed; 12/8 not instantiated for naive staggered (abort) |
+| 2026-11-28 17:50-17:52 | 65436138 | 1 (4 GPU) | 1:43 | same with recon 13/9 (and 18/13, 18/9 pairs) | §8d |
 | 2026-11-28 13:32-13:43 | 65421296 | 1 (4 GPU) | 11:00 | device-pointer spinors/gauge tests, reliable_delta sweep 0.01/0.1/0.3, trajectories device spinors double/single, 1 and 4 GPU | all tests PASS (98/100 checks); §8b |
 | 2026-11-28 13:21-13:29 | 65420907 | 1 (4 GPU) | 7:16 | Phase 2.2 profile: 3 production traj 24^4, UseQuda 0/1, 1 GPU (two concurrent runs) and 4 GPU | §8; UseQuda 0 4-GPU run again segfaults in MPI_Finalize after the last trajectory |
 | 2026-11-28 13:13-13:17 | 65420272 | 1 (4 GPU) | 3:36 | after toolchain fix #1: quda_solver_test conf r1/r2/r4 + Wilson r2; HMC 1 traj UseQuda 0 vs 1 on 1 and 4 GPUs | all PASS; HMC: ΔH agrees to 3e-5, plaquette to 3e-12; UseQuda 0 4-rank segfault in MPI_Finalize (pre-existing) |
