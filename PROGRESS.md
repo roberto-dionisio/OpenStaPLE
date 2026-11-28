@@ -47,9 +47,7 @@ See `BENCHMARKS.md` job log.
 ### Open questions for the user
 - Reference setup: `new_LCP/L24_T24_b3.750` is 24^4 (nt=24) although its sbatch job name says
   L24_T32. We use 24^4 as the Phase 0 reference unless told otherwise.
-- Parallel tempering (per-link defect factors K in the gauge action) cannot be expressed in
-  QUDA's gauge force: is PT in scope for the first QUDA milestone, or can PT runs keep the
-  OpenACC gauge force for now? (QUDA_NOTES §8 q6)
-- Fermion-flow measurement: QUDA's spinor flow uses the one-link 4D Laplacian on full-lattice
-  spinors, OSP's `fermion_flow_meas` uses the two-link staggered Laplacian with phases. Default
-  plan: keep OSP's own operator (no physics change). OK? (QUDA_NOTES §8 q7)
+- (answered 2026-11-28) PT is OUT OF SCOPE for the first QUDA milestone: plain RHMC only; PT
+  builds keep the OpenACC path and are ported later.
+- (answered 2026-11-28) `fermion_flow_meas` keeps OSP's two-link staggered flow operator (it may
+  use QUDA for its inversions later).
