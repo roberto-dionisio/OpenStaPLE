@@ -11,7 +11,7 @@ Owner: validator. Every SLURM job of the project is logged here.
 | 2026-11-28 11:53 | 65414899 | 1×4 | 0:42 | dbg | P0 regression suite, retry | FAILED: seed conf not saved (needs SaveAllAtEnd 1; wrapper fixed) |
 | 2026-11-28 11:54 | 65414960 | 1×4 | 4:23 | dbg | P0 regression suite REF master 7aef349 vs NEW (8^4, 1r/2r) | PASSED (NEW == REF bit-for-bit); 2 pre-existing tool bugs, see 0.2b |
 | 2026-11-28 12:02 | 65415171 | 2×4 | 14:07 | dbg | P0 scaling 24^4 1/2 GPU, 24^3x32 4/8 GPU; PGI_ACC_TIME + nsys 2023.2 profiles | done, see 0.4, 0.5 (nsys 2023.2 run: 1 rank segfault) |
-| 2026-11-28 12:16 | 65416156 | 1×4 | (running) | dbg | P0 node throughput: 4 concurrent 1-GPU and 2 concurrent 2-GPU 24^4 streams | see 0.5 |
+| 2026-11-28 12:16 | 65416156 | 1×4 | 5:29 | dbg | P0 node throughput: 4 concurrent 1-GPU and 2 concurrent 2-GPU 24^4 streams | 3.3× more traj/node-h with 4×1 GPU, see 0.6 |
 
 ## Pre-existing data (not from this project's jobs)
 
@@ -209,3 +209,19 @@ Leonardo mlx5 HCAs ("error initializing an OpenFabrics device", `select: init of
 so inter-node traffic goes through the **TCP BTL** (over enp1s0f0 / IPoIB ib0), with CUDA-aware staging through the host.
 Intra-node uses smcuda (CUDA IPC). Also seen: `vader` CMA single-copy disabled (ptrace restrictions).
 Start-conf checks: plaquette of `stored_conf.51600` = 0.560477125617987904, bit-identical to the production gauge_obs.
+
+### 0.6 Node throughput with independent streams (job 65416156; 24^4, production measurements on, 3 traj each)
+
+The user runs 4 independent streams (`new_LCP/L24_T24_b3.750/run1..run4`), each on a full node (4 GPUs). Same node
+(lrdn1974), concurrent streams with different seeds, from conf 7000:
+
+| layout per node | MD s/traj | total s/traj per stream | traj per node-hour | vs production layout |
+|-----------------|-----------|-------------------------|--------------------|----------------------|
+| 1 stream × 4 GPUs (job 65414300) | 37.71 | 43.88 | 82 | 1.00 |
+| 2 streams × 2 GPUs | 43.13 / 43.12 | 50.34 / 50.31 | 143 | 1.74 |
+| **4 streams × 1 GPU** | 46.72 / 46.58 / 46.76 / 46.74 | 53.89 / 53.76 / 53.89 / 53.89 | **268** | **3.26** |
+
+Concurrent 1-GPU streams do not slow each other down (MD 46.7 s, as for a 1-GPU run alone; total +1 s/traj from
+4 concurrent 191 MB conf saves). All 18 trajectories accepted; per-stream rms dH 0.02-0.15. With the old stack
+and no code change, running the 4 streams as 4 single-GPU jobs on one node gives 3.3× the trajectories per node-hour
+of the current layout. This is also the bar any QUDA multi-GPU solution has to beat on 24^4.
