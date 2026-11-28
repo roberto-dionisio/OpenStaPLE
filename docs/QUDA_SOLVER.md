@@ -260,6 +260,43 @@ Physics identical: dH +0.0245/+0.0246, −0.0191/−0.0191, plaquette equal to 1
 - Order of the next steps from this table: mixed precision of the MD solves (largest share), then the
   host staging (≈5%), then the non-solver parts (gauge force 11% on 1 GPU: not in this task).
 
+### 8b. Host staging removed, mixed precision (job 65421296, commit 8aabdd3, stouting at -O1)
+
+- **Device-pointer spinors** (`QudaDeviceSpinors 1`): OpenACC kernels reorder into a device buffer in
+  `QUDA_DIRAC_ORDER`, QUDA gets `acc_deviceptr()` addresses with `input/output_location =
+  QUDA_CUDA_FIELD_LOCATION` (QUDA copies device→device: `ColorSpinorField::copy`,
+  `lib/color_spinor_field.cpp:414-416`, generic copy supports the order on the device), then a device
+  synchronisation (`quda::qudaDeviceSynchronize_`, exported by libquda) because QUDA's last copy runs on
+  its own stream. Results **bitwise identical** to host staging (dslash, M, multishift X_i; 1 and 4 GPU).
+- **Device-pointer gauge** (`QudaDeviceGauge 1`): `loadGaugeQuda` with `location = QUDA_CUDA_FIELD_LOCATION`
+  and the 4 device pointers of the QDP buffer **works** (QUDA_NOTES §1.5 open question answered):
+  `saveGaugeQuda` of the device-loaded field is bitwise identical to the host-loaded one, and so is
+  D_oe. Saves the gauge D2H (0.3 s/traj on 1 GPU).
+- Both are now the defaults; `QudaResidualCheck` (default 1) keeps the recheck with OSP's operator.
+- **reliable_delta** sweep (1 GPU, single sloppy, per call incl. staging, tuned): light md 1e-7:
+  δ = 0.01: 1393 it, 0.424 s; 0.1: 1356 it, ~0.41 s; 0.3: 1313 it, 0.414 s. Light metro 1e-8: 2069 /
+  2023 / 1949 it, 0.594 / 0.591 / 0.582 s. Differences ≤ 3%, all residuals within tolerance → keep 0.1.
+  Half sloppy is not faster than single (≈ 1.6× the iterations).
+- Trajectories (3 per run, means of 2-3), stouting at -O1:
+
+  | s/traj | 1 GPU | 4 GPU |
+  |---|---|---|
+  | OSP (UseQuda 0) | 49.53 | 25.35 |
+  | QUDA double, host staging | 44.4 | 18.4 |
+  | QUDA double, device spinors | 43.1 | 17.9 |
+  | QUDA single sloppy, device spinors | **31.8** | **15.0** |
+
+  `invertMultiShiftQuda` per trajectory: 32.2 s (double) → 21.0 s (single) on 1 GPU (70.0k iterations
+  instead of 67.5k: refinement), 13.4 → 10.5 s on 4 GPUs. Remaining staging: gauge pack 0.07 + D2H 0.3 +
+  load 0.5 s, spinors 0.03 s, recheck 0.39 s (1 GPU).
+- **Accuracy of mixed precision** (same seed, 3 consecutive trajectories, each from the previous end conf):
+  dH OSP / QUDA double / QUDA single = +0.024524 / +0.024561 / +0.024607, −0.019113 / −0.019082 /
+  −0.019031, −0.008974 / −0.008930 / −0.008827 (1 GPU); 4 GPU +0.047360 / +0.047391 / +0.047418,
+  −0.035029 / −0.035024 / −0.034933, +0.003109 / +0.003136 / +0.003181. Differences ≤ 1.5e-4 against
+  rms dH 0.02-0.03; plaquettes equal to 10 digits. Every solve (MD and Metropolis) still meets its
+  tolerance (true residual with OSP's operator ≤ residue_md / residue_metro): QUDA refines each shift in
+  double. Force-level comparison: validator.
+
 ## 7. Open problems
 
 - (resolved) Full RHMC with StoutSteps > 0 on nvhpc 24.5 needed the `stouting.c` workaround until
@@ -276,6 +313,7 @@ Physics identical: dH +0.0245/+0.0246, −0.0191/−0.0191, plaquette equal to 1
 
 | date (UTC) | job id | nodes | wall | purpose | result |
 |---|---|---|---|---|---|
+| 2026-11-28 13:32-13:43 | 65421296 | 1 (4 GPU) | 11:00 | device-pointer spinors/gauge tests, reliable_delta sweep 0.01/0.1/0.3, trajectories device spinors double/single, 1 and 4 GPU | all tests PASS (98/100 checks); §8b |
 | 2026-11-28 13:21-13:29 | 65420907 | 1 (4 GPU) | 7:16 | Phase 2.2 profile: 3 production traj 24^4, UseQuda 0/1, 1 GPU (two concurrent runs) and 4 GPU | §8; UseQuda 0 4-GPU run again segfaults in MPI_Finalize after the last trajectory |
 | 2026-11-28 13:13-13:17 | 65420272 | 1 (4 GPU) | 3:36 | after toolchain fix #1: quda_solver_test conf r1/r2/r4 + Wilson r2; HMC 1 traj UseQuda 0 vs 1 on 1 and 4 GPUs | all PASS; HMC: ΔH agrees to 3e-5, plaquette to 3e-12; UseQuda 0 4-rank segfault in MPI_Finalize (pre-existing) |
 | 2026-11-28 12:57-12:58 | 65418799 | 1 (4 GPU) | 0:56 | quda_ref_check vs tests/reference (L8 charged, L24), 1/2/4 ranks, double + single, physical order | all 10 runs PASS (§6b) |
