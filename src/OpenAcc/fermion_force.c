@@ -49,6 +49,10 @@
 
 extern int verbosity_lv;
 
+#ifdef TIMING_FERMION_FORCE
+static inline double ff_wtime(void){ struct timeval t; gettimeofday(&t, NULL); return t.tv_sec + 1.0e-6 * t.tv_usec; }
+#endif
+
 
 void compute_sigma_from_sigma_prime_backinto_sigma_prime(  __restrict su3_soa    * Sigma, // corresponding global variable: auxbis_conf_acc
 																													 __restrict thmat_soa  * Lambda, // corresponding global variable: aux_th
@@ -189,6 +193,7 @@ void fermion_force_soloopenacc(__restrict su3_soa    * tconf_acc,
 #ifdef TIMING_FERMION_FORCE
 	struct timeval t1,t2;
 	gettimeofday ( &t1, NULL );
+	double ff_t0 = ff_wtime(), ff_smear = 0, ff_solve = 0, ff_oprod = 0, ff_chain = 0;
 #endif
 
 	__restrict su3_soa * conf_to_use; // conf to use in calculation
@@ -202,6 +207,9 @@ void fermion_force_soloopenacc(__restrict su3_soa    * tconf_acc,
 	else conf_to_use = tconf_acc;
 #else
 	conf_to_use = tconf_acc;
+#endif
+#ifdef TIMING_FERMION_FORCE
+	ff_smear = ff_wtime() - ff_t0;
 #endif
 	set_su3_soa_to_zero(gl3_aux); // pseudo ipdot
 	set_tamat_soa_to_zero(tipdot_acc);
@@ -240,12 +248,26 @@ void fermion_force_soloopenacc(__restrict su3_soa    * tconf_acc,
 													 &tferm_shiftmulti_acc[shiftindex],&ferm_in_acc[ifps+ips],
 													 res, max_cg, shift, CONVERGENCE_NONCRITICAL);
 				}
-			} else inverter_multishift_wrapper(ipt,&tfermion_parameters[iflav],
-																				 &tfermion_parameters[iflav].approx_md,
-																				 tferm_shiftmulti_acc, &ferm_in_acc[ifps+ips], res, max_cg,
-																				 CONVERGENCE_NONCRITICAL);
+			} else{
+#ifdef TIMING_FERMION_FORCE
+				const double ff_ts = ff_wtime();
+#endif
+				inverter_multishift_wrapper(ipt,&tfermion_parameters[iflav],
+																		&tfermion_parameters[iflav].approx_md,
+																		tferm_shiftmulti_acc, &ferm_in_acc[ifps+ips], res, max_cg,
+																		CONVERGENCE_NONCRITICAL);
+#ifdef TIMING_FERMION_FORCE
+				ff_solve += ff_wtime() - ff_ts;
+#endif
+			}
+#ifdef TIMING_FERMION_FORCE
+			const double ff_to = ff_wtime();
+#endif
 			ker_openacc_compute_fermion_force(ipt.u, taux_conf_acc, tferm_shiftmulti_acc,
 																				ipt.loc_s, ipt.loc_h, &(tfermion_parameters[iflav]));
+#ifdef TIMING_FERMION_FORCE
+			ff_oprod += ff_wtime() - ff_to;
+#endif
 
 		}
 
@@ -264,6 +286,9 @@ void fermion_force_soloopenacc(__restrict su3_soa    * tconf_acc,
 
 	}
 	nMdInversionPerformed++;
+#ifdef TIMING_FERMION_FORCE
+	const double ff_tc = ff_wtime();
+#endif
 #ifdef STOUT_FERMIONS
 
 	if(act_params.hex_smearing){
@@ -324,6 +349,10 @@ void fermion_force_soloopenacc(__restrict su3_soa    * tconf_acc,
 	printf("MPI%02d\t\t\
 FULL FERMION FORCE COMPUTATION  PreKer->PostKer :%f sec  \n",
 				 devinfo.myrank,dt_preker_to_postker);
+	ff_chain = ff_wtime() - ff_tc; // chain rule + TA(U Sigma), everything after the flavour loop
+	if(0 == devinfo.myrank)
+		printf("FERMION FORCE TIMES [s]: smear %f solve %f oprod+phases %f chain+ta %f total %f\n",
+					 ff_smear, ff_solve, ff_oprod, ff_chain, dt_preker_to_postker);
 #endif
 	if(verbosity_lv > 0){
 		printf("MPI%02d:\t\tCompleted fermion force openacc\n",

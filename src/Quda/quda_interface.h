@@ -37,6 +37,24 @@ typedef struct osp_quda_solve_info_t {
 
 extern osp_quda_solve_info osp_quda_last_solve;
 
+// cumulative wall-clock profile of osp_quda_multishift (rank 0 values, seconds), printed by
+// osp_quda_finalize; reset with osp_quda_reset_times
+typedef struct osp_quda_times_t {
+	int ncalls, nloads;
+	long iters;
+	double gauge_pack;   // device pack + change detection (+ allreduce)
+	double gauge_d2h;    // copy of the packed field to the host (only when changed)
+	double gauge_load;   // loadGaugeQuda
+	double spinor_in;    // source pack + D2H
+	double solve;        // invertMultiShiftQuda (incl. QUDA's own H2D/D2H and refinement)
+	double spinor_out;   // H2D + unpack (x4) + fermion halo exchange
+	double recheck;      // residual recomputation with OSP's operator
+	double total;
+} osp_quda_times;
+extern osp_quda_times osp_quda_prof;
+void osp_quda_reset_times(void);
+void osp_quda_print_times(const char * label);
+
 // Life cycle. osp_quda_init() must be called after MPI/geometry init and OpenACC device
 // selection, with the same device index; it initialises MPI itself if OSP did not
 // (single-rank builds) and finalises it again in osp_quda_finalize().

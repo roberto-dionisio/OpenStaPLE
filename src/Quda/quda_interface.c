@@ -49,6 +49,21 @@ extern int verbosity_lv;
 #define OSPQ_NSLOTS (MAX_APPROX_ORDER + 1)
 
 osp_quda_solve_info osp_quda_last_solve;
+osp_quda_times osp_quda_prof;
+
+static inline double wtime(void){ struct timeval t; gettimeofday(&t, NULL); return t.tv_sec + 1.0e-6 * t.tv_usec; }
+
+void osp_quda_reset_times(void){ memset(&osp_quda_prof, 0, sizeof(osp_quda_prof)); }
+
+void osp_quda_print_times(const char * label)
+{
+	const osp_quda_times * p = &osp_quda_prof;
+	if(0 != devinfo.myrank) return;
+	printf("QUDA PROFILE %s: calls %d, gauge loads %d, iterations %ld, total %.3f s: gauge pack %.3f, gauge D2H %.3f, "
+				 "loadGaugeQuda %.3f, spinor in %.3f, invertMultiShiftQuda %.3f, spinor out %.3f, residual recheck %.3f\n",
+				 label, p->ncalls, p->nloads, p->iters, p->total, p->gauge_pack, p->gauge_d2h, p->gauge_load, p->spinor_in,
+				 p->solve, p->spinor_out, p->recheck);
+}
 
 static int quda_initialized = 0;
 static int quda_mpi_initialized_here = 0;
@@ -159,6 +174,7 @@ void osp_quda_finalize(void)
 	if(0 == devinfo.myrank)
 		printf("QUDA finalise: %d gauge loads, %d skipped (unchanged field)\n",
 					 osp_quda_last_solve.gauge_reloads, osp_quda_last_solve.gauge_skips);
+	osp_quda_print_times("since last reset");
 	endQuda(); // quda.h:1051
 	#pragma acc exit data delete(gauge_h)
 	#pragma acc exit data delete(stage)
@@ -242,17 +258,25 @@ int osp_quda_load_gauge(const su3_soa * u, const double_soa * phases)
 		printf("MPI%02d - osp_quda_load_gauge: QUDA not initialised\n", devinfo.myrank);
 		MPI_Abort(MPI_COMM_WORLD, 1);
 	}
+	double t0 = wtime();
 	int ndiff = pack_gauge_dev(u, phases);
 	int gdiff = 0;
 	MPI_Allreduce(&ndiff, &gdiff, 1, MPI_INT, MPI_SUM, osp_comm); // loadGaugeQuda is collective
+	double t1 = wtime();
+	osp_quda_prof.gauge_pack += t1 - t0;
 	if(gauge_valid && 0 == gdiff){
 		osp_quda_last_solve.gauge_skips++;
 		return 0;
 	}
 	#pragma acc update self(gauge_h[0:OSPQ_GSIZE])
+	double t2 = wtime();
 	QudaGaugeParam gp;
 	set_gauge_param(&gp);
 	loadGaugeQuda((void *) gauge_ptr, &gp); // quda.h:1164; frees and replaces the previous field
+	double t3 = wtime();
+	osp_quda_prof.gauge_d2h += t2 - t1;
+	osp_quda_prof.gauge_load += t3 - t2;
+	osp_quda_prof.nloads++;
 	gauge_valid = 1;
 	osp_quda_last_solve.gauge_reloads++;
 	if(0 == devinfo.myrank && verbosity_lv > 3)
@@ -441,12 +465,14 @@ int osp_quda_multishift(const su3_soa * u, ferm_param * pars, const RationalAppr
 		MPI_Abort(MPI_COMM_WORLD, 1);
 	}
 
+	const double tw0 = wtime();
 	osp_quda_load_gauge(u, pars->phases);
 
 	// QUDA needs ascending offsets: sort the shifts (OSP Remez files are ascending, nothing enforces it)
 	int order[MAX_APPROX_ORDER];
 	sort_shifts(n, approx->RA_b, order);
 
+	const double tw1 = wtime();
 	pack_vec_dev(in, 0);
 	double norm2_loc = 0.0, norm2 = 0.0;
 	for(size_t k = 0; k < OSPQ_VSIZE; k++){
@@ -473,10 +499,14 @@ int osp_quda_multishift(const su3_soa * u, ferm_param * pars, const RationalAppr
 	void * hx[QUDA_MAX_MULTI_SHIFT];
 	for(int k = 0; k < n; k++) hx[k] = (void *) (stage + (size_t)(1 + k) * OSPQ_VSIZE);
 	gettimeofday(&t1, NULL);
+	const double ts0 = wtime();
 	const int iter = multishift_core(hx, (void *) stage, pars->ferm_mass, n, approx->RA_b, order, res, max_cg);
+	const double ts1 = wtime();
 	gettimeofday(&t2, NULL);
 
+	const double tw2 = wtime();
 	for(int k = 0; k < n; k++) unpack_vec_dev(1 + k, &out[order[k]], 4.0); // X_i(OSP) = 4 x_k(QUDA)
+	const double tw3 = wtime();
 
 	// True residual of every shift with OSP's operator, as at the end of multishift_invert()
 	// (~2 dslash per shift, ~1% of the solve). QUDA's own true_res_offset is not usable with
@@ -493,6 +523,14 @@ int osp_quda_multishift(const su3_soa * u, ferm_param * pars, const RationalAppr
 	}
 	*cg_return = iter;
 	multishift_invert_iterations += iter;
+	const double tw4 = wtime();
+	osp_quda_prof.ncalls++;
+	osp_quda_prof.iters += iter;
+	osp_quda_prof.spinor_in += ts0 - tw1;
+	osp_quda_prof.solve += ts1 - ts0;
+	osp_quda_prof.spinor_out += tw3 - tw2;
+	osp_quda_prof.recheck += tw4 - tw3;
+	osp_quda_prof.total += tw4 - tw0;
 
 	if(0 == devinfo.myrank && verbosity_lv > 0){
 		struct timeval t3;
