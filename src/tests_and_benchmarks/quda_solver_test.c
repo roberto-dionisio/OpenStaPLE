@@ -275,6 +275,7 @@ int main(int argc, char * argv[])
 {
 	if(argc < 2){ printf("usage: %s input_file [nrep]\n", argv[0]); return 1; }
 	const int nrep = (argc > 2) ? atoi(argv[2]) : 1;
+	const double rdelta_arg = (argc > 3) ? atof(argv[3]) : -1.0; // overrides QudaReliableDelta if > 0
 	setvbuf(stdout, NULL, _IOLBF, 0); // keep the output if QUDA or MPI aborts
 
 #ifdef MULTIDEVICE
@@ -312,6 +313,7 @@ int main(int argc, char * argv[])
 	inverter_tricks.useMixedPrecision = 0;
 	inverter_tricks.singlePInvAccelMultiInv = 0;
 	md_parameters.singlePrecMD = 0;
+	if(rdelta_arg > 0) inverter_tricks.qudaReliableDelta = rdelta_arg;
 	osp_quda_init(dev);
 
 	initrand((unsigned int) mc_params.seed + devinfo.myrank);
