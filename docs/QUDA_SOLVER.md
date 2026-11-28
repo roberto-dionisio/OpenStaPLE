@@ -116,6 +116,20 @@ Run directories (`scripts/quda_solver/setup_runs.sh`, in `benchmark/runs/quda_so
 Charge 2/−1, MuOverPiT 0.3/0.15, bz = 3, ex = 1. Builds `quda_r1` (24^4), `quda_r2` (24^3×12/rank),
 `quda_r4` (24^3×6/rank), TLSM. Launch: `JOBID=<held job> scripts/quda_solver/run_test.sh <nr> <conf|rnd>`.
 
+### 5b. `quda_ref_check` (QUDA only, against `tests/reference/` data)
+
+`[srun -n N] quda_ref_check <reference_data/<dataset>/1r> [--sloppy 0|1|2] [--rdelta x] [--nrep n] [--verbosity v] [--physical]`
+(built with QUDA; sources `tests_and_benchmarks/quda_ref_check.c` + `Quda/quda_params.c` only, no
+OpenStaPLE kernel, no OpenACC, any lattice size and rank count). Reads the OSPREF1 dumps made with
+the old (correct) nvhpc 20.9 stack (`tests/reference/README.md`): builds Ũ = e^{iθ}V on the host from
+`conf_smeared` + `phases_<flav>`, loads it with the production parameter set (`ospq_gauge_param`),
+and compares, per flavour: `dslashQuda` vs 2·`Doe_chi`, 2·`Deo_psi` (< 1e-13), `MatQuda` vs 4·`M_chi`
+(< 1e-13), `invertMultiShiftQuda` with the b_i of the dump metadata at the dump tolerance (1e-12)
+vs `multishift_*` (4 x_i vs X_i, < 1e-8) and r(M)χ = a0 χ + Σ a_i X_i vs `ratapprox_*` (< 1e-9).
+QUDA dimension order = OSP logical order from `summary.json` (`maps_xyzt_to_logical`), N ranks
+split logical d3 as in production; `--physical` uses x,y,z,t. Batch job:
+`scripts/quda_solver/job_refcheck.sh` (L8 charged and L24 datasets, 1/2/4 ranks, double and single).
+
 ## 6. Results (job 65416562, 2026-11-28, commit 6682697 + residual check, nvhpc 24.5 build)
 
 All six configurations PASS (`QUDA_SOLVER_TEST SUMMARY: 76/78 checks, 0 failed`), logs in
