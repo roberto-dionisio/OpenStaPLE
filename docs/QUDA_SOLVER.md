@@ -354,6 +354,27 @@ and μ = 0 (all of the production 2+1 runs), the charged/μ flavours keep recon 
 gain real but moderate; decision for the lead (estimate: one session including validation).
 Half precision is never faster than single here (≈ 1.5× the iterations).
 
+## 9. Phase 3a: gauge MD on QUDA (QudaGaugeMD) — WIP
+
+Code: `src/Quda/quda_gauge.{h,c}` (G(eps/2) on QUDA: computeGaugeForceQuda + updateGaugeFieldQuda on resident
+thin links/momentum), `src/Quda/quda_shim.cpp` (device-to-device copies via QUDA internals, compiled with g++ +
+QUDA headers; configure `--with-quda-cuda`), hook in `multistep_2MN_gauge(_async)`, input `QudaGaugeMD` (default 0).
+
+Results so far:
+- QUDA gauge force vs reference data (job 65437482): TLSM 24^4 3.6e-15, TLSM charged 8^4 3.1e-15, DBW2 8^4 2.2e-14
+  (max abs, |F| up to 41); 1 and 4 ranks. vs OSP calc_ipdot_gauge: 3.6e-15 (job 65437974).
+- Timing 24^4 1 GPU: computeGaugeForceQuda 4.7 ms (recon 18; 5.1 ms recon 12) vs OSP 15.7 ms; update 0.7 ms.
+- Trajectories (job 65437974, single sloppy, QUDA exact expsu3): 1 GPU 30.91 -> 27.61 s/traj, 4 GPU 14.79 -> 14.21;
+  dH equal to <= 7e-6; gauge MD 1.71 s/traj (was ~5 s). DoRevTest (single sloppy, solver-limited): conf/mom error
+  8.8e-7/1.9e-6 (QudaGaugeMD 0) vs 9.1e-7/2.0e-6 (1).
+- One G(eps/2) vs OSP: links differ 8e-12..1.8e-11 with QUDA's "exact" expsu3 (eigen-decomposition, loses precision
+  for small dt P). Switched to the 8th-order Taylor update (exact = 0, commit after b187176) — NOT yet re-run.
+
+TODO(next-session): run `scripts/quda_solver/job_p3a.sh` again with the Taylor build (builds quda_r1/quda_r4 are
+up to date): expect test (f) link diff ~1e-14 (threshold 1e-12); then trajectories QudaGaugeMD 0/1 and DoRevTest
+with double solves at tight residue (run dirs `runs/quda_solver/revt_r1_g{0,1}` prepared; they need REMEZ files for
+residue 1e-11 — generate with rgen or keep production residues). Then report 3a and start 3b (recon-13).
+
 ## 7. Open problems
 
 - (resolved) Full RHMC with StoutSteps > 0 on nvhpc 24.5 needed the `stouting.c` workaround until
