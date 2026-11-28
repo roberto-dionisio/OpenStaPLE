@@ -8,3 +8,15 @@
 *.REMEZ
 run
 .DS_Store
+# autotools-generated (run autoreconf -f -i)
+/configure
+/aclocal.m4
+/autom4te.cache/
+/ar-lib
+/compile
+/depcomp
+/install-sh
+/missing
+Makefile.in
+# out-of-tree build directories
+/build_*/
