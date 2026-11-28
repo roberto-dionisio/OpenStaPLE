@@ -95,26 +95,38 @@ Multi-shift: every shift converges to true relative residual < 1e-10 (shift 0: 3
 Mixed-precision multi-shift stops the sloppy solve at ~7e-5 (shift 0) and refines each shift in double.
 Weak scaling 1 -> 4 GPUs on one node (24^4 per GPU, comms in z and t): dslash 74-84% (double), mixed CG 3.2x.
 
-## 4. OpenStaPLE on the modern stack (nvhpc 24.5 / 25.11): wrong results
+## 4. OpenStaPLE on the modern stack (nvhpc 24.5 / 25.11): wrong results = nvc device miscompile
 
-Status: **investigation in progress** (worktree `/leonardo_scratch/large/userexternal/rdionisi/benchmark/wt-toolchain`,
-branch `wip/toolchain`; variant builds via `scripts/leonardo/ostaple_variant_build.sh`).
+Worktree `/leonardo_scratch/large/userexternal/rdionisi/benchmark/wt-toolchain`, branch `wip/toolchain`;
+variant builds via `scripts/leonardo/ostaple_variant_build.sh`; diagnostics in `/leonardo_work/INF26_npqcd/rdionisi/toolchain/`.
+Geometry 24^3x48, DBW2, 1 rank (as `hex_discr/perf/nv24_1r`). Node driver 535.274.02 (CUDA 12.2).
 
-Findings so far (geometry 24^3x48, DBW2, 1 rank, same as `hex_discr/perf/nv24_1r`):
-- Reproduced: `hex_smearing_test 2 12345` FAILS with nvhpc 24.5, bit-identical output to the old `nv24_1r` binary.
-- **Not** caused by `-U__GNUC__`/`__restrict`: a build without `-U__GNUC__` (so `geometry.h` defines `__restrict` away)
-  gives bit-identical wrong output.
-- Diagnostic (`/leonardo_work/INF26_npqcd/rdionisi/toolchain/diag/acc_diag.c`, linked against the build objects):
-  random conf (unitary to 6e-15), host and device copies of the links identical, device copy of `nnp_openacc`
-  identical to the host table. Yet the per-site plaquette trace from the device kernel `calc_loc_plaquettes_nnptrick`
-  (plaquettes.c) differs from the host evaluation **at every site** (O(1)); only the volume average is close
-  (random links near 1). Unit conf: exact. The same inline routines (`mat1_times_mat2_into_mat3_absent_stag_phases`,
-  `mat1_times_conj_mat2_into_mat1_absent_stag_phases`, `matrix_trace_absent_stag_phase`) evaluated on the host give
-  the correct value, and also in a 1-thread device kernel. => device code generation of the production kernels
-  (in-place read-modify-write of `loc_plaq` through the inlined routines / loop structure) is the prime suspect.
+What it is NOT (all give bit-identical wrong output): `-U__GNUC__`/`__restrict` (nvc defines `__GNUC__`=8, so without
+`-U__GNUC__` `geometry.h` removes `__restrict`), CUDA version of the device backend (`-gpu=cuda11.8` same),
+nvhpc 25.11 (with `-gpu=cuda12.9`; its default CUDA 13.0 does not load on driver 535: `CUDA_ERROR_INVALID_IMAGE`),
+`-gpu=loadcache:L1|L2`, `-fno-strict-aliasing`, `-Mnoautoinline`. Host code, data transfers and the device copy of
+the neighbour tables are correct.
+
+Root cause #1 (found, fixed): **nvc >= 24.5 at -O2/-O3 compiles `&u[2*mu + !parity]` as `&u[2*mu + parity]`**
+in device code. Evidence: per-site host-vs-device plaquette check (`diag/acc_diag.c`) fails at every site with
+plaquettes.c at -O2/-O3, passes at -O0/-O1; in the generated LLVM IR (`-gpu=keep`, `plaquettes.n001.gpu`) the load of
+link C in `calc_loc_plaquettes_nnptrick` reuses the address `u + (2*mu+parity)*sizeof(su3_soa)` computed for link A,
+i.e. the nvc front-end CSE treats `2*mu + !parity` and `2*mu + parity` as equal (before NVVM, hence CUDA-version
+independent). The same kernel written with `(1-parity)` or `(parity^1)` is correct. This alone explains the plaquette
+~0 of a good configuration and the broken gauge covariance of stout/HEX smearing.
+Fix: commit `6e7c3a6` on `wip/toolchain` (mechanical `!parity` -> `(1-parity)`, `!p` -> `(1-p)` in 12 files; C
+semantics unchanged since parity is 0/1). With it, `hex_smearing_test`: gauge covariance 4e-15, HEX(0,0,rho) vs stout 1e-14.
+
+Root cause #2 (open): the force chain-rule checks of `hex_smearing_test` (stout and HEX) still fail with the fix.
+Localised to `compute_sigma()` in `OpenAcc/stouting.c` (stouting.c alone at `-O1 -Minline` -> test PASSED,
+FD agreement 1e-11; compute_lambda/exp/stout_isotropic at O1 do not help), and inside it to the three `LEFT_*`
+staple contributions (without them O1 and O3 give identical results). The front-end IR addresses for those calls
+look correct, so this one may be a later (NVVM) optimisation; still being bisected.
+Interim workaround if needed: build `OpenAcc/stouting.c` with `-O1 -Minline` (only this file).
 
 ## Job log
 
 | date (UTC) | job id | nodes | wall | purpose | result |
 |---|---|---|---|---|---|
 | 2026-11-28 11:33-12:02 | 65414135 | 1 | 29:03 | QUDA build (148 s) + install; QUDA staggered tests 1 & 4 GPU (overlap steps); OpenStaPLE toolchain reproducer + diagnostics (overlap steps) | build OK, all QUDA tests pass; nv24.5 OpenStaPLE failure reproduced |
+| 2026-11-28 12:10-12:39 | 65414935 | 1 | 29:02 | OpenStaPLE nvhpc 24.5/25.11 miscompile bisection (diag program, per-file -O1 relinks) | root cause #1 found + fixed (6e7c3a6), #2 localised to compute_sigma |
