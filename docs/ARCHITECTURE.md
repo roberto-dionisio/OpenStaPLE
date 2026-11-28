@@ -2,9 +2,10 @@
 
 Scope: the code path of a production RHMC run and the data layouts / conventions that a
 QUDA port has to reproduce bit-for-bit (up to round-off). All references are
-`file:line` relative to `src/`. When a statement is a derivation from the code
+`file:line` relative to `src/`, except `build/`, `saved_approxs/`, `docs/` which are
+relative to the repository root. When a statement is a derivation from the code
 rather than a literal comment, it says so. Open points are collected in
-[Section 10](#10-open-questions-for-the-port).
+[Section 8](#8-open-questions-for-the-port).
 
 Notation used below:
 
@@ -47,7 +48,7 @@ Notation used below:
 | pseudofermions phi | `generate_vec3_soa_gauss` `:139`, upload `:143` | host RNG (`OpenAcc/random_assignement.c:67-92`) |
 | smear links for fermions | `fermion_smearing_wrapper` `:150` | stout or HEX (`OpenAcc/hex_smearing.c:793-798`) |
 | spectral range | `find_min_max_eigenvalue_soloopenacc` `:190` | min = m^2 exactly (`OpenAcc/find_min_max.c:110`), max by power method; start vectors from host RNG uploaded `:186-187` |
-| rescale RA | `rescale_rational_approximation` `:194` | `OpenAcc/../RationalApprox/rationalapprox.c:145-168`, range widened by 0.95/1.05 |
+| rescale RA | `rescale_rational_approximation` `:194` | `RationalApprox/rationalapprox.c:145-168`, range widened by 0.95/1.05 |
 | initial action | gauge `:203-208`, topo `:213`, momenta `:233`, fermions `phi^dag phi` `:241` | |
 | heat bath chi = M^{+nf/(8 Nps)} phi | `inverter_multishift_wrapper` (`approx_fi`, `res_metro`) `:267`, `recombine_shifted_vec3_to_vec3` `:271` | |
 | MD | `multistep_2MN_SOLOOPENACC` `:358` (double) or `..._f` `:337` (`SinglePrecMD`) | see 1.3 |
@@ -117,9 +118,18 @@ keep 0" in `build/input.example`.
   Gram–Schmidt re-unitarisation of rows 0,1 (`:1496-1535`); row 2 is never stored
   back.
 
-Resulting equations of motion (derived): U̇ = iHU and
-Ḣ = −i·TA(U·∂S/∂U) for every force term, with
-TA(X) = ½(X − X†) − ⅓Tr[½(X − X†)]·1 (`OpenAcc/su3_utilities.h:1028-1034`).
+Resulting updates, written out from the code (h = ε/(2n_g), λ_k ∈ {λ, 1−2λ, 2λ}):
+
+```
+drift   : U ← exp(i·(h/2)·H)·U
+gauge   : H ← H + i·h·λ_k·(β/3)·TA(U·S)        S = c0·plaquette staples + c1·rectangle staples (§1.5)
+fermion : H ← H − i·ε·λ_k·TA(U·Σ)    Σ = Σ' = Σ_flav e^{iθ}·O (no smearing; U·Σ' = Ũ·O)
+                                      or Σ = dS/dU from the chain rule (§1.6)
+```
+
+with TA(X) = ½(X − X†) − ⅓Tr[½(X − X†)]·1 (`OpenAcc/su3_utilities.h:1028-1034`). Both kicks
+are of the form H ← H − i·(step)·TA(U·∂S/∂U) up to the normalisation convention of ∂S/∂U;
+use the concrete formulas above when matching another code.
 
 ### 1.5 Gauge force: `OpenAcc/ipdot_gauge.c`, `OpenAcc/plaquettes.c`, `OpenAcc/rectangles.c`
 
@@ -149,18 +159,19 @@ TA(X) = ½(X − X†) − ⅓Tr[½(X − X†)]·1 (`OpenAcc/su3_utilities.h:10
 3. `ker_openacc_compute_fermion_force` (`OpenAcc/fermion_force_utilities.c:183-201`):
    for every shift i: s = X_i (even), h = D_oe s (odd), then
    `direct_product_of_fermions_into_auxmat` (`:30-93`):
-   - even x: Σ'[2μ+0](x) += a_i · h(x+μ̂) ⊗ s(x)†   (`:56-60`)
-   - odd  x: Σ'[2μ+1](x) += −a_i · s(x+μ̂) ⊗ h(x)†   (`:84-88`)
+   - even x: O[2μ+0](x) += a_i · h(x+μ̂) ⊗ s(x)†   (`:56-60`)
+   - odd  x: O[2μ+1](x) += −a_i · s(x+μ̂) ⊗ h(x)†   (`:84-88`)
    (`vec1_directprod_conj_vec2_into_mat1`, `OpenAcc/fermion_force_utilities.h:15-42`:
    M += f·l r†).
-4. Phases: `multiply_backfield_times_force` (`:123-153`): Σ'_μ(x) ← e^{iθ_μ(x)} Σ'_μ(x),
-   accumulated over flavours into `gl3_aux` (= Σ' = dS_f/dV, a full 3×3 GL(3) matrix).
+   (O = phase-free outer product, per flavour, in `taux_conf_acc`.)
+4. Phases: `multiply_backfield_times_force` (`:123-153`): Σ'_μ(x) += e^{iθ_μ(x)} O_μ(x),
+   accumulated over flavours into `gl3_aux` (Σ' = dS_f/dV, a full 3×3 GL(3) matrix).
 5. Chain rule through the smearing (Σ' → Σ = dS_f/dU):
    - stout: for each level from the outermost inwards
      `compute_sigma_from_sigma_prime_backinto_sigma_prime` (`:53-163`) = staples
      → Q_A → `compute_lambda` (`OpenAcc/stouting.c:516`) → `compute_sigma`
-     (`OpenAcc/stouting.c:1175`), Morningstar–Peardon eq. (75); 3 halo exchanges per level
-     (`:100-107,123-125,159-161`). Called at `:275-299`.
+     (`OpenAcc/stouting.c:1175`), Morningstar–Peardon eq. (75); 4 halo exchanges per level
+     (`:100-102,105-107,123-125,159-161`). Called at `:275-299`.
    - HEX: `hex_sigma_prime_to_sigma` (`OpenAcc/hex_smearing.c:852`), per step
      `hex_sigma_prime_to_sigma_step` (`OpenAcc/hex_smearing.c:800-851`): recomputes levels 1,2
      of the step, then backward through level 3 → 2 (3 decorations) → 1.
@@ -213,8 +224,8 @@ element-wise against `ipdot_acc` (CLAUDE.md, "Forces").
 - `recombine_shifted_vec3_to_vec3`: out = a0·in + Σ a_i X_i
   (`OpenAcc/inverter_multishift_full.c:254-282`).
 - Single precision: every `sp_*` file is generated from its double version by
-  `src/double_to_single_transformer.py` (types d_complex→f_complex, functions and globals
-  get `_f`, constants become float; list of files `:58-...`), listed in `src/Makefile.am:4-33`.
+  `double_to_single_transformer.py` (types d_complex→f_complex, functions and globals
+  get `_f`, constants become float; list of files `:58-...`), listed in `Makefile.am:4-33`.
 
 ### 1.9 Dirac operator `Deo`/`Doe`: `OpenAcc/fermion_matrix.c`
 
@@ -334,7 +345,7 @@ same indexing.
 **Production uses tmap = 0, xmap = 1, ymap = 2, zmap = 3**
 (`/leonardo_scratch/large/userexternal/rdionisi/benchmark/runs/baseline_24c24/ref/input:159-162`, outside the repo): time is the fastest memory index d0 and the
 parallelised direction d3 is physical z. Only logical d3 can be split
-(`Include/setting_file_parser.c:733`).
+(`Include/setting_file_parser.c:735`).
 
 ### 2.5 Halos and the 1-D decomposition
 
@@ -373,7 +384,7 @@ Per-trajectory transfers:
 ## 3. Staggered phases, boundary conditions, U(1) fields, imaginary μ
 
 All of them are a single per-link angle θ_μ(x) in `ferm_param.phases[2μ+p].d[idxh]`
-(`Include/fermion_parameters.h`, "this incorporates staggered phases, external u(1) fields
+(`Include/fermion_parameters.h:20`, "this incorporates staggered phases, external u(1) fields
 and imaginary chemical potential"), computed on the host once per flavour
 (`init_all_u1_phases`, `Include/fermion_parameters.c:216-272`; `calc_u1_phases`,
 `OpenAcc/backfield.c:180-187`) and **applied inside the kernels**, never stored in the
@@ -406,7 +417,7 @@ links:
 
 ## 4. The fermion matrix
 
-From `OpenAcc/fermion_matrix.c:47-157,724-746` and `OpenAcc/fermionic_utilities.c:261-272`.
+From `OpenAcc/fermion_matrix.c:47-157,723-746` and `OpenAcc/fermionic_utilities.c:261-272`.
 For x even (resp. odd), with Ũ_μ(x) = e^{iθ_μ(x)} V_μ(x):
 
 ```
@@ -419,8 +430,8 @@ D = D_eo + D_oe is anti-Hermitian, so the staggered operator is M_KS = m + D, an
 matrix OpenStaPLE inverts, on even sites only, is
 
 ```
-M = m² − D_eo D_oe   = (M_KS† M_KS)_ee                         fermion_matrix_multiplication  :724-733
-M + σ                (shift σ = b_i, added to m²)             fermion_matrix_multiplication_shifted :736-746
+M = m² − D_eo D_oe   = (M_KS† M_KS)_ee                         fermion_matrix_multiplication  :723-733
+M + σ                (shift σ = b_i, added to m²)             fermion_matrix_multiplication_shifted :735-746
 ```
 
 (`combine_in1xferm_mass_minus_in2`: out = m²·in − D_eo D_oe in, `OpenAcc/fermionic_utilities.c:261-272`.)
@@ -485,7 +496,7 @@ S_g = −(β/3) Σ_x [ c0 Σ_{μ<ν} ReTr P_μν(x) + c1 Σ_{μ≠ν} ReTr R_μ�
 
 ---------------------------------------------------------------------------------------
 
-## 10. Open questions for the port
+## 8. Open questions for the port
 
 1. Parity convention for Wilson + `NRANKS_D3 > 1` (D3_HALO = 1): kernels use LNH parity,
    `OpenAcc/io.c:594-597` flips parity on read, `Mpi/communications.c:820` uses

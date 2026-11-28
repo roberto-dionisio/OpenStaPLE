@@ -61,6 +61,8 @@ relies on them.
   precondition, refinement and eigensolver copies (`:763-815`), stores them as
   `gaugePrecise/Sloppy/...` for `QUDA_WILSON_LINKS` (`:827-836`) and rebuilds the extended
   resident field (`updateExtendedGaugeResident`, `:836`). No phase is applied or removed at load.
+  Every call frees and re-creates all copies and the extended field (halo exchange), so a
+  load per fermion-force evaluation has a fixed cost on top of the transfer.
 - `freeGaugeQuda` (`quda.h:1169`), `freeUniqueGaugeQuda(QudaLinkType)` (`quda.h:1175`),
   `saveGaugeQuda` (`quda.h:1192`, CPU output only, `lib/interface_quda.cpp:873`).
 - `QudaGaugeParam` fields relied on (`quda.h:32-96`): `location` (:34), `X[4]` local dims (:36),
@@ -80,7 +82,7 @@ relies on them.
 accessor `gauge[dir][(parity*volumeCB + x_cb)*18 + 2*(3*row+col) + reim]`
 (`include/gauge_field_order.h:2242-2266`). QUDA's checkerboard index is
 `x_cb = (x0 + X0·(x1 + X1·(x2 + X2·x3))) / 2`, parity = (x0+x1+x2+x3) mod 2 in local
-coordinates (`include/kernels/staggered_outer_product.cuh`, `bulk_cb_idx`, same formula).
+coordinates (`getCoordsCB`, `include/index_helper.cuh:292-309`).
 
 This is OSP's `snum_acc` restricted to the local slab (ARCH §2.1), so with QUDA
 `X = {LOC_N0, LOC_N1, LOC_N2, LOC_N3}` in **logical** order:
@@ -297,14 +299,14 @@ What it does, in order:
 4. `applyU` F ← Ũ·F with the **phased** resident links (`:4490`, `include/kernels/momentum.cuh:146-160`);
 5. P ← TA(P + dt·delta·TA(F)) (`updateMomentum`, `:4491`, `include/kernels/momentum.cuh:91-117`).
 
-Structure is identical to OSP's (`src/OpenAcc/fermion_force_utilities.c:30-93`, ARCH §1.6) with
-s = X_i, h = D_oe X_i. In QUDA units x_e = X/4, x_o = D^Q_oe x_e = h/2, so
-residue_i · x_o x_e† = residue_i · h X†/8 → **residue[i] = 8 a_i** reproduces OSP's Σ'; the kick
-P += ελ_k TA(ŨΣ') corresponds to OSP's H ← H − iελ_k TA(ŨΣ') with P = iH (§5.4), i.e.
-`dt·delta = ελ_k` (derivation from the code; **(verify)** element-wise).
+Structure is identical to OSP's phase-free outer product O (`src/OpenAcc/fermion_force_utilities.c:30-93`,
+ARCH §1.6) with s = X_i, h = D_oe X_i. In QUDA units x_e = X/4, x_o = D^Q_oe x_e = h/2, so
+residue_i · x_o x_e† = residue_i · h X†/8 → **residue[i] = 8 a_i** reproduces O; the kick
+P += dt·delta·TA(Ũ·O) corresponds to OSP's unsmeared H ← H − iελ_k TA(Ũ·O) with P = iH (§5.4),
+i.e. `dt·delta = ελ_k` (derivation from the code; **(verify)** element-wise).
 
 Why it does not fit OSP: the chain rule through stout/HEX (ARCH §1.6 step 5) needs Σ' =
-e^{iθ}·oprod as a full 3×3 matrix *before* multiplication by V and before the TA
+Σ_flav e^{iθ}·O as a full 3×3 matrix *before* multiplication by V and before the TA
 projection; `computeStaggeredForceQuda` only returns TA(Ũ·oprod) inside the momentum. It is
 usable only with unsmeared fermions (`StoutSteps 0`). `computeStaggeredOprod` itself is
 internal C++ (`include/staggered_oprod.h`), not part of `quda.h`.
