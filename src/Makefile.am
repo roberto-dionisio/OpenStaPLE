@@ -191,6 +191,11 @@ bin_PROGRAMS += quda_solver_test
 quda_solver_test_SOURCES = tests_and_benchmarks/quda_solver_test.c \
 	$(__common_sources)
 nodist_quda_solver_test_SOURCES = $(__common_generated_sources)
+# QUDA-only check against tests/reference/ data (no OpenStaPLE kernels involved)
+bin_PROGRAMS += quda_ref_check
+quda_ref_check_SOURCES = tests_and_benchmarks/quda_ref_check.c \
+	Quda/quda_params.c \
+	Quda/quda_params.h
 endif
 
 noinst_LIBRARIES = libdbghook.a
