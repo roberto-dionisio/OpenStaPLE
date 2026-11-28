@@ -100,6 +100,22 @@ for m in ("dp", "sp"):
                 check(f"{f} {m} REF vs NEW {g}", numbers(a) if os.path.exists(a) else [], numbers(b) if os.path.exists(b) else [],
                       1e-12 if m == "dp" else 1e-5)
 
+print("\n== topo_stout (MeasStout 1), REF vs NEW 1r")
+fa = {}
+for v in ("ref", "new"):
+    d = os.path.join(J, f"topo_stout_{v}")
+    e = open(os.path.join(d, "err.txt"), errors="ignore").read() if os.path.exists(os.path.join(d, "err.txt")) else ""
+    fa[v] = (re.findall(r"FATAL ERROR.*", e) or [""])[0]
+    print(f"  {v}: {'FATAL: ' + fa[v][:100] if fa[v] else 'ran'}")
+if fa.get("ref") and fa.get("new"):
+    known.append("topo_stout (aborts in REF too)")
+elif fa.get("new") and not fa.get("ref"):
+    fails.append("topo_stout aborts only in NEW")
+else:
+    a = os.path.join(J, "topo_stout_ref", "TopoStout"); b = os.path.join(J, "topo_stout_new", "TopoStout")
+    if os.path.exists(a) or os.path.exists(b):
+        check("TopoStout REF vs NEW 1r", numbers(a) if os.path.exists(a) else [], numbers(b) if os.path.exists(b) else [], 1e-12)
+
 print("\n== hex_smearing_test 2 12345 (REF vs NEW, 1 rank)")
 ha, hb = os.path.join(J, "hex_ref", "out.txt"), os.path.join(J, "hex_new", "out.txt")
 if os.path.exists(ha) and os.path.exists(hb):
