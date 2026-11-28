@@ -180,6 +180,30 @@ shift in double: light li 1450 → 2030 single, 3080 half). Tuning of the mixed-
 parameters (refinement, reliable_delta, tol of the sloppy multishift) and device-resident data
 (step B) are the next steps (Phase 2.2).
 
+### 6b. QUDA vs the old-stack reference data (`quda_ref_check`, job 65418799, commit 47288ff)
+
+All 10 runs PASS (`runs/quda_solver/logs/refcheck_65418799.out`): datasets `L8_b3.750_charged`
+(8^4, up/down/strange with charges +2/−1/−1, MuOverPiT 0.3, E and B fields; 3 flavours) and
+`L24_b3.750_conf7000` (24^4 production conf, light + strange), 1/2/4 ranks along logical d3,
+`--physical` dimension order on 2 ranks, single sloppy on 4 ranks. No OSP kernel involved.
+
+| quantity | L8 charged (1/2/4 ranks) | L24 (1/2/4 ranks) |
+|---|---|---|
+| dslashQuda vs 2·D_oe χ, 2·D_eo ψ | 2.7-2.8e-16 | 2.7-2.8e-16 |
+| MatQuda vs 4·Mχ | ≤ 3.7e-16 | 3.7e-16 |
+| multishift at 1e-12 (double): max_i \|4x_i − X_i\|/\|X_i\| | 9.4e-13 (md), 3.4e-12 (metro) | 1.2e-12 (md), 9.2e-13 (metro) |
+| same, single sloppy (4 ranks) | ≤ 4.4e-12 | ≤ 2e-12 |
+| r(M)χ vs reference | ≤ 2.2e-13 | ≤ 2.2e-13 |
+| QUDA CG iterations vs OSP (`summary.json`) | 1040/1059/721/710/370/371 vs 1041/1056/721/723/371/372 | 1801/1822/488/491 vs 1803/1825/489/493 |
+
+Results identical (to 1e-16 in the diffs) on 1, 2 and 4 ranks and with physical dimension
+order. QUDA's `true_res_offset` was 0 for some shifts also in double precision (refined shifts hit
+the same out-of-bounds read), confirming the bug of §6.
+
+QUDA multishift time per call at 1e-12, 24^4 (tuned): light md (11 shifts, 1801 it) 0.88 s on 1 GPU,
+0.58 s on 2, 0.40 s on 4 (double); 0.46 s on 4 GPUs with single sloppy (3197 it). Strange md (9 shifts,
+488 it): 0.25 / 0.15 / 0.10 s.
+
 ## 7. Open problems
 
 - OSP built with nvhpc 24.5 gives wrong results in the gauge/smearing kernels (toolchain agent):
@@ -193,4 +217,5 @@ parameters (refinement, reliable_delta, tol of the sloppy multishift) and device
 
 | date (UTC) | job id | nodes | wall | purpose | result |
 |---|---|---|---|---|---|
+| 2026-11-28 12:57-12:58 | 65418799 | 1 (4 GPU) | 0:56 | quda_ref_check vs tests/reference (L8 charged, L24), 1/2/4 ranks, double + single, physical order | all 10 runs PASS (§6b) |
 | 2026-11-28 12:30-12:52 | 65416562 | 1 (4 GPU) | 22:07 (cancelled when done) | quda_solver_test 24^4 conf/random-charged conf on 1/2/4 ranks (TLSM builds quda_r{1,2,4}); 1-traj HMC UseQuda 0/1 | first round: all layout/dslash/Mat checks pass, mixed-precision QUDA true_res bookkeeping bug found; after the fix all 6 runs PASS; HMC aborted in RA range check (nvhpc 24.5 smearing) |
