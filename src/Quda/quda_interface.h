@@ -1,0 +1,75 @@
+#ifndef QUDA_INTERFACE_H_
+#define QUDA_INTERFACE_H_
+
+// OpenStaPLE <-> QUDA glue (Phase 2: multishift CG through QUDA, host staging).
+// Compiled only with configure --with-quda (-DUSE_QUDA). See docs/QUDA_SOLVER.md.
+//
+// Conventions (docs/QUDA_NOTES.md sections 1-3):
+//  - gauge: Utilde_mu(x) = exp(i theta_mu(x)) V_mu(x), all 3 rows (row 2 rebuilt as
+//    conj(r0 x r1), as OSP kernels do), QDP order, recon 18, MILC phase type, applied = 1;
+//  - spinors: one parity, QUDA_DIRAC_ORDER = [x_cb][colour][re,im];
+//  - local slab of OSP half index idxh <-> QUDA x_cb = idxh - D3_HALO*LNH_VOL3/2,
+//    OSP parity p <-> QUDA parity (p + D3_HALO) & 1;
+//  - D_QUDA = 2 D_OSP, M_pc(QUDA) = 4 M_OSP, offset_i = 4 (m^2 + b_i), X_i(OSP) = 4 x_i(QUDA).
+
+#ifdef USE_QUDA
+
+#include "../OpenAcc/struct_c_def.h"
+#include "../Include/fermion_parameters.h"
+#include "../RationalApprox/rationalapprox.h"
+
+// statistics of the last QUDA solve (multishift or test calls), host side
+typedef struct osp_quda_solve_info_t {
+	int nshifts;
+	int iter;
+	double secs;
+	double gflops;
+	double true_res[MAX_APPROX_ORDER];  // QUDA ||b - (M_pc + offset_i - offset_0... ) x_i|| / ||b||, OSP shift order
+	double iter_res[MAX_APPROX_ORDER];  // iterated residuals, OSP shift order
+	int gauge_reloads;                   // number of loadGaugeQuda calls since init
+	int gauge_skips;                     // number of skipped (unchanged) reloads since init
+} osp_quda_solve_info;
+
+extern osp_quda_solve_info osp_quda_last_solve;
+
+// Life cycle. osp_quda_init() must be called after MPI/geometry init and OpenACC device
+// selection, with the same device index; it initialises MPI itself if OSP did not
+// (single-rank builds) and finalises it again in osp_quda_finalize().
+// Precision knobs come from inverter_tricks (QudaSloppyPrecision, QudaReliableDelta, QudaVerbosity).
+void osp_quda_init(int device);
+void osp_quda_finalize(void);
+int  osp_quda_is_initialized(void);
+// change the sloppy precision at run time (0 double, 1 single, 2 half; tests). The gauge
+// field is reloaded at the next solve.
+void osp_quda_set_sloppy_precision(int code);
+
+// Gauge field: pack exp(i phases) u (device arrays, `present`) into the QDP buffer on the
+// device, compare with what was loaded last time (exact, all ranks), and call loadGaugeQuda
+// only if something changed. phases == NULL: no phases (layout tests only).
+// Returns 1 if the field was (re)loaded, 0 if QUDA already had it.
+int  osp_quda_load_gauge(const su3_soa * u, const double_soa * phases);
+void osp_quda_invalidate_gauge(void);
+// host copy of the QDP buffer last loaded ([4][2*LOC_SIZEH*18] doubles, QUDA parity order)
+const double * osp_quda_gauge_host_buffer(void);
+// saveGaugeQuda of the resident field into a host QDP buffer of the same size
+void osp_quda_save_gauge(double * qdp_out);
+
+// Spinor staging (device vec3_soa <-> host QUDA order, local slab only, LOC_SIZEH*3 complex).
+void osp_quda_pack_vec(const vec3_soa * in, d_complex * host_out);
+// out = scale * host_in on the local slab, 0 elsewhere; then fermion halo exchange.
+void osp_quda_unpack_vec(const d_complex * host_in, vec3_soa * out, double scale);
+
+// Operators on the currently loaded gauge field (tests). Inputs/outputs are OSP device fields.
+// out = D_QUDA in on OSP parity out_parity (D_QUDA = 2 D_OSP), out has valid halos.
+void osp_quda_dslash(vec3_soa * out, const vec3_soa * in, int osp_out_parity);
+// out = MatQuda in = (4 m^2 - D_eo D_oe)_QUDA on OSP even sites (= 4 M_OSP).
+void osp_quda_mat(vec3_soa * out, const vec3_soa * in, double mass);
+
+// Same contract as multishift_invert(): out[i] = (M_OSP[u] + RA_b[i])^-1 in, i < approx_order,
+// with valid fermion halos; adds the iterations to multishift_invert_iterations.
+// Returns INVERTER_SUCCESS / INVERTER_FAILURE (failure = some true residual > 1 or NaN, as OSP).
+int osp_quda_multishift(const su3_soa * u, ferm_param * pars, const RationalApprox * approx,
+												vec3_soa * out, const vec3_soa * in, double res, int max_cg, int * cg_return);
+
+#endif // USE_QUDA
+#endif // QUDA_INTERFACE_H_

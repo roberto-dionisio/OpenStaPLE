@@ -105,6 +105,37 @@ SIGMAGANG3=$( grep -E "^\s*SIGMAGANG3\s+" $COMPILE_INFO_FILENAME | awk '{print $
 
 COMMIT_HASH=$(git rev-parse HEAD)
 
+# QUDA (optional): --with-quda=<install prefix> defines USE_QUDA, adds the include path and
+# links libquda (shared, with rpath). Without the option nothing changes.
+AC_ARG_WITH([quda],
+  [AS_HELP_STRING([--with-quda=PREFIX],[use the QUDA library installed in PREFIX for the multishift solver])],
+  [],[with_quda=no])
+QUDA_CPPFLAGS=""
+QUDA_LIBS=""
+if test "x$with_quda" != "xno"
+then
+  if test "x$with_quda" = "xyes" || test ! -f "$with_quda/include/quda.h"
+  then
+    AC_MSG_ERROR([--with-quda=PREFIX: $with_quda/include/quda.h not found])
+  fi
+  QUDA_LIBDIR="$with_quda/lib"
+  if test ! -f "$QUDA_LIBDIR/libquda.so" && test -f "$with_quda/lib64/libquda.so"
+  then
+    QUDA_LIBDIR="$with_quda/lib64"
+  fi
+  AC_MSG_NOTICE([Using QUDA from $with_quda (libs in $QUDA_LIBDIR)])
+  QUDA_CPPFLAGS="-I$with_quda/include"
+  # libquda carries its own (static) CUDA runtime and links libstdc++ itself; it needs
+  # libcuda/libnvidia-ml at run time (driver). --allow-shlib-undefined: the login nodes have no driver.
+  QUDA_LIBS="-L$QUDA_LIBDIR -Wl,-rpath,$QUDA_LIBDIR -lquda -Wl,--allow-shlib-undefined"
+  AC_DEFINE_UNQUOTED(USE_QUDA, [[1]])
+  CPPFLAGS="$CPPFLAGS $QUDA_CPPFLAGS"
+  LIBS="$QUDA_LIBS $LIBS"
+fi
+AM_CONDITIONAL([USE_QUDA], [test "x$with_quda" != "xno"])
+AC_SUBST([QUDA_CPPFLAGS])
+AC_SUBST([QUDA_LIBS])
+
 AC_DEFINE_UNQUOTED(ACTION_TYPE, [[$ACTION_TYPE]])
 AC_DEFINE_UNQUOTED(NREPLICAS,   [[$NREPLICAS]])
 AC_DEFINE_UNQUOTED(LOC_N0,      [[$LOC_N0]])

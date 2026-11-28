@@ -181,6 +181,16 @@ __common_sources = \
 
 bin_PROGRAMS = main deo_doe_test inverter_multishift_test hex_smearing_test checkinput confconverter confrestart gradflow_test topo_timeslice_meas fermion_flow_meas fftest
 
+# QUDA (configure --with-quda): interface compiled into every program, plus the solver test
+if USE_QUDA
+__common_sources += Quda/quda_interface.c \
+	Quda/quda_interface.h
+bin_PROGRAMS += quda_solver_test
+quda_solver_test_SOURCES = tests_and_benchmarks/quda_solver_test.c \
+	$(__common_sources)
+nodist_quda_solver_test_SOURCES = $(__common_generated_sources)
+endif
+
 noinst_LIBRARIES = libdbghook.a
 
 # in case we wanted other directories for utilities and benchmarks

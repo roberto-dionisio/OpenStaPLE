@@ -17,6 +17,9 @@
 #include "./struct_c_def.h"
 #include "./float_double_conv.h"
 #include "../Mpi/multidev.h"
+#ifdef USE_QUDA
+#include "../Quda/quda_interface.h"
+#endif
 
 
 
@@ -54,6 +57,19 @@ int inverter_multishift_wrapper(inverter_package ip,
 	int total_iterations = 0;
 	int cg_return;
 	int temp_conv_check;
+
+#ifdef USE_QUDA
+	if(inverter_tricks.useQuda){
+		// QUDA multishift CG (host staging), same contract as multishift_invert():
+		// out[i] = (M[ip.u] + RA_b[i])^-1 in with valid fermion halos.
+		if(0 == devinfo.myrank && verbosity_lv > 3)
+			printf("Multishift inverter, QUDA, target res %e\n",res);
+		temp_conv_check = osp_quda_multishift(ip.u,pars,approx,out,in,res,max_cg,&cg_return);
+		convergence_messages(convergence_importance, temp_conv_check);
+		total_iterations += cg_return;
+		return total_iterations;
+	}
+#endif
 
 	if(inverter_tricks.singlePInvAccelMultiInv){
 
