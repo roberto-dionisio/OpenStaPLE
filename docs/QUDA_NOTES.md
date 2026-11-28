@@ -508,3 +508,56 @@ Open questions (not determinable from the code):
    QUDA milestone? (user decision)
 7. Fermion flow: is switching to QUDA's one-link Laplacian acceptable physics-wise, or must
    OSP's two-link staggered flow be kept (user decision)?
+
+---------------------------------------------------------------------------------------
+
+## 9. Proposal for the Phase 2 solver integration
+
+Scope: replace only the multishift solves; everything else (smearing, outer product, chain
+rules, gauge MD, measurements) stays OpenACC. This avoids the resident-field conflict (§0.1)
+and the missing smearing force (§6).
+
+**Call site.** All RHMC solves go through `inverter_multishift_wrapper`
+(`src/OpenAcc/inverter_wrappers.c:45-115`): heat bath (`src/OpenAcc/update_versatile.c:267`),
+accept/reject (`:486`), MD force (`src/OpenAcc/fermion_force.c:243`). Add a QUDA branch there
+(compile-time `USE_QUDA` + runtime switch), keeping the OpenACC path for A/B tests. The
+single-shift `inverter_wrapper` (`src/OpenAcc/inverter_wrappers.c:117-159`; used by
+`recycleInvsForce`, `src/OpenAcc/fermion_force.c:239`, and by fermion measurements
+`src/Meas/ferm_meas.c:66`) can follow later with `invertQuda` (`quda.h:1247`, same
+offset/normalisation rules with one shift). The power method (`find_min_max.c`) stays.
+
+**Gauge field (step A, host staging).** For the conf `ip.u` (V) and flavour f: an OpenACC
+kernel writes Ũ = e^{iθ_f}V (3 full rows, local slab only) into a device QDP-order buffer,
+`acc update self`, `loadGaugeQuda` with §1.3 settings (`QUDA_WILSON_LINKS`, QDP order,
+recon 18 everywhere, `QUDA_STAGGERED_PHASE_MILC`, applied = 1, `QUDA_PERIODIC_T`,
+X = {LOC_N0..LOC_N3}). Reload only when V or the phase set changes (key: MD step counter +
+flavour; flavours with identical `phases` share one load). Step B: same with
+`location = QUDA_CUDA_FIELD_LOCATION` and the device buffer, once open question 1 (§8) is
+answered by a test.
+
+**Fermion fields.** χ (even) → `acc update self` of the local slab → transpose to
+`QUDA_DIRAC_ORDER` (6 doubles/site) → `invertMultiShiftQuda` with `offset[i] = 4(m²+b_i)`,
+`tol_offset[i] = res`, `residual_type = QUDA_L2_RELATIVE_RESIDUAL`, `compute_true_res = 1`,
+double precision first → x_i transposed back ×4 into `ferm_shiftmulti_acc[i]`, H2D, then
+`communicate_fermion_borders` on each (needed by `acc_Doe` in the force). Iteration count
+from `param.iter` into `multishift_invert_iterations`. Step B: `input/output_location = CUDA`
+with `acc host_data use_device` (open question 2). Step C: mixed precision
+(`cuda_prec_sloppy = SINGLE`, `reliable_delta = 0.1`, refinement) replacing
+`singlePInvAccelMultiInv`.
+
+**Init/finalise.** After `init_multidev1D` and device selection: `setMPICommHandleQuda(&devinfo.mpi_comm)`,
+`initCommsGridQuda(4, {1,1,1,NRANKS_D3}, NULL, NULL)`, `initQuda(same device)`;
+`endQuda()` before `MPI_Finalize`. `QUDA_RESOURCE_PATH` persistent.
+
+**Equivalence checks (in this order, double precision).**
+1. Gauge/spinor round trip: OSP → QUDA order → OSP is the identity (bitwise).
+2. `dslashQuda(·, QUDA_ODD_PARITY)` = 2·`acc_Doe` and `QUDA_EVEN_PARITY` = 2·`acc_Deo`,
+   relative difference < 1e-13, with Charge ≠ 0 and ImChemPot ≠ 0 (catches phase type,
+   recon, parity, dimension order) on 1 GPU and on NRANKS_D3 = 2, 4.
+3. `MatQuda` (PC, mass m) = 4·`fermion_matrix_multiplication` (< 1e-13).
+4. Multishift: every `true_res_offset[i]` ≤ `tol_offset[i]`; recompute
+   ‖χ − (M_OSP + b_i)·4x_i‖/‖χ‖ with OSP's own operator ≤ res for every shift; r(M)χ agrees
+   with the OpenACC solver to O(res).
+5. Fermion force (`ipdot_acc`) element-wise vs the OpenACC path with identical χ (agreement
+   O(residue_md)), then ΔH, plaquette and acceptance of the regression suite and of the
+   24^4 reference; reversibility test; 1 vs 4 GPU.
