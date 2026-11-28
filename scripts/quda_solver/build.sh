@@ -16,7 +16,7 @@ C_comp_flags="-acc=noautopar -O3 -gpu=cc80 -DUSE_MPI_CUDA_AWARE -I${HPCX_MPI_INC
 linker_flags="-acc=noautopar -O3 -gpu=cc80 -lmpi -L${HPCX_MPI_LIB}"
 CXX_comp=nvc++
 CXX_comp_flags="-O3 -U__GNUC__"
-QUDA_OPT="--with-quda=${QUDA_INSTALL}"
+QUDA_OPT="--with-quda=${QUDA_INSTALL} --with-quda-cuda=${QUDA_CUDA_HOME:-$NVHPC_HOME/Linux_x86_64/24.5/cuda/12.4}"
 [ "$NOQUDA" = "noquda" ] && QUDA_OPT=""
 
 cd $REPO

@@ -17,6 +17,7 @@ typedef struct inv_tricks_t{
 	int qudaDeviceSpinors;   // 1 (default): spinors handed to QUDA as device pointers (no host staging)
 	int qudaDeviceGauge;     // 1 (default): phased links handed to loadGaugeQuda as device pointers
 	int qudaResidualCheck;   // 1: recompute every shift's residual with OSP's operator after the solve
+	int qudaGaugeMD;         // 1: gauge MD (forces, link and momentum updates of G(eps/2)) on QUDA
 
 } inv_tricks;
 

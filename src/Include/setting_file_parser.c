@@ -509,6 +509,7 @@ int read_inv_tricks_info(inv_tricks *invinfo,char filelines[MAXLINES][MAXLINELEN
 	const int qudaDeviceSpinorsDef = 1;
 	const int qudaDeviceGaugeDef = 1;
 	const int qudaResidualCheckDef = 1;
+	const int qudaGaugeMDDef = 0;
 
 	const char singlePInvAccelMultiInv_comment[] = "# At present, multishift inverter is faster. Keep 0 or delete.";
 	const char useQuda_comment[] = "# 1: multishift CG through QUDA (needs a build configured --with-quda), 0: OpenACC CG-M.";
@@ -525,7 +526,8 @@ int read_inv_tricks_info(inv_tricks *invinfo,char filelines[MAXLINES][MAXLINELEN
 									(par_info){(void*) &(invinfo->qudaVerbosity),TYPE_INT,"QudaVerbosity", (const void*) &qudaVerbosityDef,NULL},
 									(par_info){(void*) &(invinfo->qudaDeviceSpinors),TYPE_INT,"QudaDeviceSpinors", (const void*) &qudaDeviceSpinorsDef,NULL},
 									(par_info){(void*) &(invinfo->qudaDeviceGauge),TYPE_INT,"QudaDeviceGauge", (const void*) &qudaDeviceGaugeDef,NULL},
-									(par_info){(void*) &(invinfo->qudaResidualCheck),TYPE_INT,"QudaResidualCheck", (const void*) &qudaResidualCheckDef,NULL}};
+									(par_info){(void*) &(invinfo->qudaResidualCheck),TYPE_INT,"QudaResidualCheck", (const void*) &qudaResidualCheckDef,NULL},
+									(par_info){(void*) &(invinfo->qudaGaugeMD),TYPE_INT,"QudaGaugeMD", (const void*) &qudaGaugeMDDef,NULL}};
 
 	return scan_group_NV(sizeof(iip)/sizeof(par_info),iip, filelines, startline, endline);
 }
@@ -1153,6 +1155,21 @@ int set_global_vars_and_fermions_from_input_file(const char* input_filename)
 				printf("ERROR: UseQuda 1 and singlePInvAccelMultiInv 1 are exclusive (use QudaSloppyPrecision).\n");
 			totcheck += 1;
 		}
+	}
+
+	if(inverter_tricks.qudaGaugeMD){
+		if(!inverter_tricks.useQuda){
+			if(0==devinfo.myrank) printf("ERROR: QudaGaugeMD 1 needs UseQuda 1.\n");
+			totcheck += 1;
+		}
+		if(md_parameters.singlePrecMD){
+			if(0==devinfo.myrank) printf("ERROR: QudaGaugeMD 1 is implemented for the double-precision MD only (SinglePrecMD 0).\n");
+			totcheck += 1;
+		}
+#ifdef PAR_TEMP
+		if(0==devinfo.myrank) printf("ERROR: QudaGaugeMD 1 is not supported with parallel tempering (PAR_TEMP).\n");
+		totcheck += 1;
+#endif
 	}
 
 	if(act_params.hex_smearing && md_parameters.singlePrecMD){

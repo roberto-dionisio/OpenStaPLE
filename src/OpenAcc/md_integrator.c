@@ -43,6 +43,10 @@
 #include "../tests_and_benchmarks/test_and_benchmarks.h"
 #include "./alloc_settings.h"
 #include "./topological_force.h"
+#ifdef USE_QUDA
+#include "../Include/inverter_tricks.h"
+#include "../Quda/quda_gauge.h"
+#endif
 
 #include <sys/time.h>
 
@@ -207,6 +211,11 @@ void multistep_2MN_gauge_async_bloc(su3_soa *tconf_acc_old, su3_soa *tconf_acc_n
 void multistep_2MN_gauge_async(su3_soa *tconf_acc,su3_soa *local_staples,tamat_soa *tipdot,thmat_soa *tmomenta)
 {
 	if(verbosity_lv > 3) printf("DOUBLE PRECISION VERSION OF MULTISTEP_2MN_GAUGE_ASYNC\n");
+#ifdef USE_QUDA
+	// gauge MD on QUDA (QudaGaugeMD 1, double precision MD only; this file is also the template of the
+	// generated single-precision sp_md_integrator.c, hence the type-checked hook macro)
+	if(inverter_tricks.qudaGaugeMD){ OSP_QUDA_GAUGE_MD_HOOK(tconf_acc, tmomenta); return; }
+#endif
 
 #if defined(USE_MPI_CUDA_AWARE) || defined(__GNUC__)
 	int md;
@@ -347,6 +356,11 @@ void multistep_2MN_gauge_bloc(su3_soa *tconf_acc,
 void multistep_2MN_gauge(su3_soa *tconf_acc,su3_soa *local_staples,tamat_soa *tipdot,thmat_soa *tmomenta)
 {
 	if(verbosity_lv > 3) printf("DOUBLE PRECISION VERSION OF MULTISTEP_2MN_GAUGE\n");
+#ifdef USE_QUDA
+	// gauge MD on QUDA (QudaGaugeMD 1, double precision MD only; this file is also the template of the
+	// generated single-precision sp_md_integrator.c, hence the type-checked hook macro)
+	if(inverter_tricks.qudaGaugeMD){ OSP_QUDA_GAUGE_MD_HOOK(tconf_acc, tmomenta); return; }
+#endif
 	int md;
 	if(verbosity_lv>1) 
 		printf("MPI%02d - Performing Gauge substeps\n",

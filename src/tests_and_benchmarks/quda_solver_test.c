@@ -53,6 +53,9 @@
 #include "../RationalApprox/rationalapprox.h"
 #include "../Include/stringify.h"
 #include "../Quda/quda_interface.h"
+#include "../Quda/quda_gauge.h"
+#include "../OpenAcc/ipdot_gauge.h"
+#include "../OpenAcc/md_parameters.h"
 
 #ifdef MULTIDEVICE
 #include "../Mpi/communications.h"
@@ -587,6 +590,87 @@ int main(int argc, char * argv[])
 				info(lbl, w_diff);
 			}
 		}
+	}
+
+	// (f) gauge MD on QUDA (QudaGaugeMD): force vs calc_ipdot_gauge_soloopenacc, one G(eps/2) vs
+	// multistep_2MN_gauge from identical links and momenta
+	{
+		if(0 == devinfo.myrank) printf("\n (f) gauge MD on QUDA vs OSP\n");
+		osp_quda_gauge_init();
+		initialize_md_global_variables(md_parameters);
+		tamat_soa * fq = (tamat_soa *) malloc(8 * sizeof(tamat_soa));
+		#pragma acc enter data create(fq[0:8])
+		calc_ipdot_gauge_soloopenacc(conf_acc, aux_conf_acc, ipdot_acc);
+		osp_quda_gauge_force(conf_acc, fq);
+		#pragma acc update self(ipdot_acc[0:8])
+		#pragma acc update self(fq[0:8])
+		double md = 0, mf = 0;
+		for(int dp = 0; dp < 8; dp++) for(int ih = HOFF; ih < HOFF + VOLH; ih++){
+				const d_complex a[3] = {fq[dp].c01[ih] - ipdot_acc[dp].c01[ih], fq[dp].c02[ih] - ipdot_acc[dp].c02[ih],
+																fq[dp].c12[ih] - ipdot_acc[dp].c12[ih]};
+				for(int k = 0; k < 3; k++) if(cabs(a[k]) > md) md = cabs(a[k]);
+				const double b[2] = {fabs(fq[dp].ic00[ih] - ipdot_acc[dp].ic00[ih]), fabs(fq[dp].ic11[ih] - ipdot_acc[dp].ic11[ih])};
+				for(int k = 0; k < 2; k++) if(b[k] > md) md = b[k];
+				if(cabs(ipdot_acc[dp].c01[ih]) > mf) mf = cabs(ipdot_acc[dp].c01[ih]);
+			}
+		double gmd, gmf;
+		MPI_Allreduce(&md, &gmd, 1, MPI_DOUBLE, MPI_MAX, comm);
+		MPI_Allreduce(&mf, &gmf, 1, MPI_DOUBLE, MPI_MAX, comm);
+		char lbl[160];
+		snprintf(lbl, sizeof(lbl), "gauge force QUDA vs calc_ipdot_gauge, max abs diff (|F01| max %.3g)", gmf);
+		report(lbl, gmd, 1e-12, "");
+
+		// one G(eps/2) from the same start, momenta Gaussian
+		su3_soa * ua = (su3_soa *) malloc(8 * sizeof(su3_soa));
+		su3_soa * ub = (su3_soa *) malloc(8 * sizeof(su3_soa));
+		thmat_soa * ha = (thmat_soa *) malloc(8 * sizeof(thmat_soa));
+		thmat_soa * hb = (thmat_soa *) malloc(8 * sizeof(thmat_soa));
+		generate_Momenta_gauss(momenta);
+		memcpy(ua, conf_acc, 8 * sizeof(su3_soa)); memcpy(ub, conf_acc, 8 * sizeof(su3_soa));
+		memcpy(ha, momenta, 8 * sizeof(thmat_soa)); memcpy(hb, momenta, 8 * sizeof(thmat_soa));
+		#pragma acc enter data copyin(ua[0:8], ub[0:8], ha[0:8], hb[0:8])
+		const int save = inverter_tricks.qudaGaugeMD;
+		inverter_tricks.qudaGaugeMD = 0;
+		double t0 = wtime();
+		multistep_2MN_gauge(ua, aux_conf_acc, ipdot_acc, ha);
+		const double t_osp = wtime() - t0;
+		inverter_tricks.qudaGaugeMD = 1;
+		osp_quda_gauge_md(ub, hb); // tuning
+		memcpy(ub, conf_acc, 8 * sizeof(su3_soa)); memcpy(hb, momenta, 8 * sizeof(thmat_soa));
+		#pragma acc update device(ub[0:8], hb[0:8])
+		t0 = wtime();
+		osp_quda_gauge_md(ub, hb);
+		const double t_q = wtime() - t0;
+		inverter_tricks.qudaGaugeMD = save;
+		#pragma acc update self(ua[0:8], ub[0:8], ha[0:8], hb[0:8])
+		double du = 0, dh = 0, hmax = 0, uchk = 0;
+		for(int dp = 0; dp < 8; dp++) for(int ih = HOFF; ih < HOFF + VOLH; ih++){
+				const d_complex x[6] = {ua[dp].r0.c0[ih] - ub[dp].r0.c0[ih], ua[dp].r0.c1[ih] - ub[dp].r0.c1[ih],
+																ua[dp].r0.c2[ih] - ub[dp].r0.c2[ih], ua[dp].r1.c0[ih] - ub[dp].r1.c0[ih],
+																ua[dp].r1.c1[ih] - ub[dp].r1.c1[ih], ua[dp].r1.c2[ih] - ub[dp].r1.c2[ih]};
+				for(int k = 0; k < 6; k++) if(cabs(x[k]) > du) du = cabs(x[k]);
+				const d_complex y[3] = {ha[dp].c01[ih] - hb[dp].c01[ih], ha[dp].c02[ih] - hb[dp].c02[ih], ha[dp].c12[ih] - hb[dp].c12[ih]};
+				for(int k = 0; k < 3; k++) if(cabs(y[k]) > dh) dh = cabs(y[k]);
+				const double z[2] = {fabs(ha[dp].rc00[ih] - hb[dp].rc00[ih]), fabs(ha[dp].rc11[ih] - hb[dp].rc11[ih])};
+				for(int k = 0; k < 2; k++) if(z[k] > dh) dh = z[k];
+				if(cabs(ha[dp].c01[ih]) > hmax) hmax = cabs(ha[dp].c01[ih]);
+				// links must have moved: distance from the start conf
+				const double mv = cabs(ub[dp].r0.c0[ih] - conf_acc[dp].r0.c0[ih]);
+				if(mv > uchk) uchk = mv;
+			}
+		double g[4] = {du, dh, hmax, uchk}, gg[4];
+		MPI_Allreduce(g, gg, 4, MPI_DOUBLE, MPI_MAX, comm);
+		snprintf(lbl, sizeof(lbl), "G(eps/2) links QUDA vs OSP, max abs diff (links moved by up to %.3g)", gg[3]);
+		report(lbl, gg[0], 1e-12, "");
+		snprintf(lbl, sizeof(lbl), "G(eps/2) momenta QUDA vs OSP, max abs diff (|H01| max %.3g)", gg[2]);
+		report(lbl, gg[1], 1e-11, "");
+		if(0 == devinfo.myrank)
+			printf("  G(eps/2) wall time: OSP %.4f s, QUDA %.4f s (%d gauge forces, %d link updates)\n", t_osp, t_q,
+						 2 * md_parameters.gauge_scale + 1, 2 * md_parameters.gauge_scale);
+		osp_quda_gauge_print_times("test");
+		#pragma acc exit data delete(ua, ub, ha, hb, fq)
+		free(ua); free(ub); free(ha); free(hb); free(fq);
+		osp_quda_gauge_finalize();
 	}
 
 	// loadGaugeQuda with device pointers (QudaDeviceGauge 1, QUDA_NOTES §1.5 open question): last,
