@@ -573,7 +573,7 @@ Additional QUDA facts relied on by `src/Quda/` (develop `af7e150`); design in `d
    never call `MPI_Init`, so `osp_quda_init` calls it (and `MPI_Finalize` after `endQuda`).
 2. `dslashQuda(out, in, param, parity)`: `parity` is the **destination** parity (`quda.h:1314`); host
    spinors are single-parity fields because `dslashQuda` builds them with `pc = true`
-   (`lib/interface_quda.cpp:1943`, `x[0] /= 2` in `include/color_spinor_field.h:177`).
+   (`lib/interface_quda.cpp:1941`, `x[0] /= 2` in `include/color_spinor_field.h:177`).
 3. `MatQuda` with a PC solution multiplies the result by `0.25/kappa^2` for
    `QUDA_MASS_NORMALIZATION`, independently of the dslash type (`lib/interface_quda.cpp:2465-2469`);
    staggered does not otherwise use `kappa`, so the interface sets `kappa = 0.5`.
@@ -593,7 +593,7 @@ Additional QUDA facts relied on by `src/Quda/` (develop `af7e150`); design in `d
    (`SolverParam::updateInvertParam`, `lib/solver.cpp:591`); `true_res_offset[i]` is updated by
    the refinement (`lib/solver.cpp:593-594`).
 7. `saveGaugeQuda` with the same `QudaGaugeParam` (QDP order, CPU) returns the resident
-   `gaugePrecise` (`lib/interface_quda.cpp:868-899`); used for the OSP -> QUDA -> OSP layout test.
+   `gaugePrecise` (`lib/interface_quda.cpp:868-901`); used for the OSP -> QUDA -> OSP layout test.
 8. Linking: the installed `libquda.so` contains the CUDA runtime statically (no `cudart` in its
    dynamic symbols) and uses the driver API (`cuMemAlloc` etc., `libcuda.so.1`, `libnvidia-ml.so.1`
    as `NEEDED`); `libstdc++` (gcc 12.2) comes through its RUNPATH. An nvc-linked OSP binary only
