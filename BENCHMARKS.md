@@ -10,7 +10,8 @@ Owner: validator. Every SLURM job of the project is logged here.
 | 2026-11-28 11:52 | 65414476 | 1×4 | 0:03 | dbg | P0 regression suite (REF master vs NEW) | FAILED: tools/test inputs lack the now-mandatory TopoMeasuresSettings group (wrapper fixed) |
 | 2026-11-28 11:53 | 65414899 | 1×4 | 0:42 | dbg | P0 regression suite, retry | FAILED: seed conf not saved (needs SaveAllAtEnd 1; wrapper fixed) |
 | 2026-11-28 11:54 | 65414960 | 1×4 | 4:23 | dbg | P0 regression suite REF master 7aef349 vs NEW (8^4, 1r/2r) | PASSED (NEW == REF bit-for-bit); 2 pre-existing tool bugs, see 0.2b |
-| 2026-11-28 12:02 | 65415171 | 2×4 | (running) | dbg | P0 scaling 24^4 1/2 GPU, 24^3x32 4/8 GPU; PGI_ACC_TIME + nsys 2023.2 profiles | see 0.4, 0.5 |
+| 2026-11-28 12:02 | 65415171 | 2×4 | 14:07 | dbg | P0 scaling 24^4 1/2 GPU, 24^3x32 4/8 GPU; PGI_ACC_TIME + nsys 2023.2 profiles | done, see 0.4, 0.5 (nsys 2023.2 run: 1 rank segfault) |
+| 2026-11-28 12:16 | 65416156 | 1×4 | (running) | dbg | P0 node throughput: 4 concurrent 1-GPU and 2 concurrent 2-GPU 24^4 streams | see 0.5 |
 
 ## Pre-existing data (not from this project's jobs)
 
@@ -174,3 +175,32 @@ Findings:
   durations); PGI_ACC_TIME needs the SDK CUPTI (`.../20.9/cuda/11.0/extras/CUPTI/lib64`) on LD_LIBRARY_PATH,
   otherwise ("libcupti.so not found") it reports host-side elapsed times only (this is why
   `hex_discr/perf/bench_summary.py`, which reads only `device time` lines, summed just 5.6 s).
+
+### 0.5 Scaling of the old stack (job 65415171; no cooling; same start confs, seed 12345)
+
+24^4 (new_LCP setup, start conf 7000), split along z:
+
+| GPUs | build | MD s/traj | update s/traj | total s/traj | CG ms/iter | CG-M iters/traj | speed-up (total) vs 1 GPU |
+|------|-------|-----------|---------------|--------------|------------|-----------------|---------------------------|
+| 1 | build_24c24_1r (LOC 24^4) | 46.76 | 51.09 | 52.65 | 0.611 | 67826 | 1.00 |
+| 2 | build_24c24_2r (LOC 24^3x12) | 43.06 | 47.24 | 48.67 | 0.612 | 67774 | 1.08 |
+| 4 | build_24c24_4r (LOC 24^3x6), job 65414300 | 37.31 | 40.89 | 42.15 | 0.551 | 67624 | 1.25 |
+
+(the 1- and 2-GPU runs shared node lrdn2042, on different GPUs.) The cost per CG iteration is almost independent of
+the number of GPUs: going from 1 to 4 GPUs on one node gains 25% for 4× the GPUs (parallel efficiency 31%).
+
+24^3x32 (`finita_taglia/L24_T32_b3.86847/run1`: beta 3.86847, am_l 0.005383, am_s 0.037884, otherwise the same
+algorithm; start conf `stored_conf.51600`, copied to `runs/baseline_24c32/ref`; split along t):
+
+| GPUs | nodes | build | MD s/traj | total s/traj | CG ms/iter | CG-M iters/traj | node-h per traj |
+|------|-------|-------|-----------|--------------|------------|-----------------|-----------------|
+| 4 | 1 | build_24c32_4r (LOC 24^3x8) | 83.31 ± 0.78 | 92.25 | 0.586 | 147336 | 0.0256 |
+| 8 | 2 | build_24c32_8r (LOC 24^3x4) | 270.68 | 296.03 | 1.859 | 149171 | 0.164 |
+| production history, 4 GPU (last 500 traj) | 1 | — | 83.99 | 94.41 | — | 148223 | 0.0262 |
+
+Going off-node makes a trajectory **3.2× slower** (6.4× more node-hours). Cause, from `--mca btl_base_verbose 30`:
+the OpenMPI 3.1.5 bundled with nvhpc 20.9 has no UCX (pml ob1/cm only), its `openib` BTL fails to initialise on the
+Leonardo mlx5 HCAs ("error initializing an OpenFabrics device", `select: init of component openib returned failure`),
+so inter-node traffic goes through the **TCP BTL** (over enp1s0f0 / IPoIB ib0), with CUDA-aware staging through the host.
+Intra-node uses smcuda (CUDA IPC). Also seen: `vader` CMA single-copy disabled (ptrace restrictions).
+Start-conf checks: plaquette of `stored_conf.51600` = 0.560477125617987904, bit-identical to the production gauge_obs.
