@@ -8,6 +8,13 @@ typedef struct inv_tricks_t{
 	double mixedPrecisionDelta;
 	int restartingEvery;
 
+	// QUDA solver (Phase 2), see docs/QUDA_SOLVER.md. Read in every build; useQuda = 1
+	// requires a build configured --with-quda.
+	int useQuda;             // 0: OpenACC multishift CG (default), 1: QUDA invertMultiShiftQuda
+	int qudaSloppyPrecision; // 0 double, 1 single, 2 half (sloppy precision of the QUDA CG-M)
+	double qudaReliableDelta;// reliable update delta for mixed precision
+	int qudaVerbosity;       // 0 silent, 1 summarize, 2 verbose, 3 debug
+
 } inv_tricks;
 
 extern inv_tricks inverter_tricks;

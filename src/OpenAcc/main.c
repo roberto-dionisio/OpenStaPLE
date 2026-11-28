@@ -77,6 +77,9 @@
 #include <unistd.h>
 #include <mpi.h>
 #include "../Include/stringify.h"
+#ifdef USE_QUDA
+#include "../Quda/quda_interface.h"
+#endif
 
 #include <errno.h>
 #include <sys/stat.h>
@@ -1133,6 +1136,17 @@ void initial_setup(int argc, char* argv[]){
 
   assign_device();
 
+#ifdef USE_QUDA
+  if(inverter_tricks.useQuda){
+    // same device as the OpenACC one (assign_device)
+#ifdef MULTIDEVICE
+    osp_quda_init((devinfo.single_dev_choice + devinfo.myrank_world)%devinfo.proc_per_node);
+#else
+    osp_quda_init(devinfo.single_dev_choice);
+#endif
+  }
+#endif
+
 #ifdef PAR_TEMP
   setup_replica_utils(mc_params.save_conf_name);
 #endif
@@ -1269,6 +1283,10 @@ void cleanup(){
   save_conf_and_status();
 
   free_all_allocations();
+
+#ifdef USE_QUDA
+  osp_quda_finalize(); // needs MPI and the CUDA context: first
+#endif
 
   // MPI must be finalized while the CUDA context still exists: with a CUDA-aware
   // UCX MPI (HPC-X) MPI_Finalize releases cuda_ipc resources and segfaults otherwise.

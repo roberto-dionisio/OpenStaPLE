@@ -502,13 +502,24 @@ int read_inv_tricks_info(inv_tricks *invinfo,char filelines[MAXLINES][MAXLINELEN
 	const int restartingEveryDef = 10000;
 	const double mixedPrecisionDeltaDef = 0.1; 
 
+	const int useQudaDef = 0;
+	const int qudaSloppyPrecisionDef = 0;
+	const double qudaReliableDeltaDef = 0.1;
+	const int qudaVerbosityDef = 1;
+
 	const char singlePInvAccelMultiInv_comment[] = "# At present, multishift inverter is faster. Keep 0 or delete.";
+	const char useQuda_comment[] = "# 1: multishift CG through QUDA (needs a build configured --with-quda), 0: OpenACC CG-M.";
+	const char qudaSloppyPrecision_comment[] = "# Sloppy precision of the QUDA CG-M: 0 double, 1 single, 2 half (reliable updates + double refinement).";
 
 	par_info iip[]={
 									(par_info){(void*) &(invinfo->singlePInvAccelMultiInv),TYPE_INT,"singlePInvAccelMultiInv", (const void*) &singlePInvAccelMultiInvDef,singlePInvAccelMultiInv_comment},
 									(par_info){(void*) &(invinfo->useMixedPrecision),TYPE_INT,"useMixedPrecision", (const void*) &useMixedPrecisionDef,NULL},
 									(par_info){(void*) &(invinfo->restartingEvery),TYPE_INT,"restartingEvery", (const void*) &restartingEveryDef,NULL},
-									(par_info){(void*) &(invinfo->mixedPrecisionDelta), TYPE_DOUBLE, "mixedPrecisionDelta", (const void*)&mixedPrecisionDeltaDef,NULL}};
+									(par_info){(void*) &(invinfo->mixedPrecisionDelta), TYPE_DOUBLE, "mixedPrecisionDelta", (const void*)&mixedPrecisionDeltaDef,NULL},
+									(par_info){(void*) &(invinfo->useQuda),TYPE_INT,"UseQuda", (const void*) &useQudaDef,useQuda_comment},
+									(par_info){(void*) &(invinfo->qudaSloppyPrecision),TYPE_INT,"QudaSloppyPrecision", (const void*) &qudaSloppyPrecisionDef,qudaSloppyPrecision_comment},
+									(par_info){(void*) &(invinfo->qudaReliableDelta), TYPE_DOUBLE, "QudaReliableDelta", (const void*)&qudaReliableDeltaDef,NULL},
+									(par_info){(void*) &(invinfo->qudaVerbosity),TYPE_INT,"QudaVerbosity", (const void*) &qudaVerbosityDef,NULL}};
 
 	return scan_group_NV(sizeof(iip)/sizeof(par_info),iip, filelines, startline, endline);
 }
@@ -1118,6 +1129,24 @@ int set_global_vars_and_fermions_from_input_file(const char* input_filename)
 	if(tagcounts[PMG_DEBUG]==0 ){
 		if(!helpmode) read_debug_info(&debug_settings,filelines,0,1);// just to set default values
 		else read_debug_info(&debug_settings,filelines,0,0);// just to set default values
+	}
+
+	if(inverter_tricks.useQuda){
+#ifndef USE_QUDA
+		if(0==devinfo.myrank)
+			printf("ERROR: UseQuda 1, but this binary was built without QUDA (configure --with-quda).\n");
+		totcheck += 1;
+#endif
+#ifdef PAR_TEMP
+		if(0==devinfo.myrank)
+			printf("ERROR: UseQuda 1 is not supported with parallel tempering (PAR_TEMP), use UseQuda 0.\n");
+		totcheck += 1;
+#endif
+		if(inverter_tricks.singlePInvAccelMultiInv){
+			if(0==devinfo.myrank)
+				printf("ERROR: UseQuda 1 and singlePInvAccelMultiInv 1 are exclusive (use QudaSloppyPrecision).\n");
+			totcheck += 1;
+		}
 	}
 
 	if(act_params.hex_smearing && md_parameters.singlePrecMD){
