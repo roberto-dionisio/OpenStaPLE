@@ -89,9 +89,10 @@ static void osp_quda_atexit(void)
 {
 	// exit() while QUDA is initialised (e.g. a critical inverter failure): without endQuda the static
 	// QUDA objects are destroyed after the device/pool teardown and abort with a double free.
+	// (also: the reversibility test of update_versatile.c exits with exit(0) after the trajectory)
 	int fin = 0;
 	MPI_Finalized(&fin);
-	if(quda_initialized && !fin) endQuda();
+	if(quda_initialized && !fin) osp_quda_finalize(); // endQuda, and MPI_Finalize if MPI was ours
 }
 static vec3_soa * chk = NULL;       // [2] device work vectors for the residual check
 

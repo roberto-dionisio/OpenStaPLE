@@ -210,7 +210,11 @@ static void quda_update(const QudaGaugeParam * gp, double dt)
 	up.make_resident_mom = 1;
 	up.return_result_gauge = 0;
 	const double t0 = wtime();
-	updateGaugeFieldQuda(NULL, NULL, dt, 0, 1, &up); // U <- exp(dt P) U, exact exponential
+	// U <- exp(dt P) U. exact = 0: 8th-order Taylor/Horner (lib/gauge_update_quda.cu:13), error
+	// |dt P|^9/9! ~ 1e-17 here. The "exact" TIFR expsu3 (include/quda_matrix.h:987) is an eigen-decomposition
+	// that loses precision for the small, nearly degenerate dt P of an MD step: 1e-11 link differences vs
+	// OSP's Cayley-Hamilton exponential after one G (job 65437974).
+	updateGaugeFieldQuda(NULL, NULL, dt, 0, 0, &up);
 	osp_quda_gauge_prof.updates += wtime() - t0;
 	osp_quda_gauge_prof.nupdates++;
 }
