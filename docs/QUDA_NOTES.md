@@ -605,3 +605,9 @@ Additional QUDA facts relied on by `src/Quda/` (develop `af7e150`); design in `d
    precision every shift is refined, so the returned `true_res_offset[i>0]` is garbage (observed 0 and
    1e+79..1e+260, job 65416562); the solutions themselves are correct. Fix would be `true_res[0]`.
    The interface recomputes the residuals with OSP's operator instead.
+   Minimal description for an upstream report: `invertMultiShiftQuda` with `compute_true_res = 1`,
+   `num_src = 1`, any shift i > 0 that enters the refinement loop (always with mixed precision;
+   sometimes in double when the multishift true residual is just above `tol_offset[i]`): on return
+   `param->true_res_offset[i]` holds `solverParam.true_res[i]`, an element past the end of a
+   `std::vector<double>` of size 1. Also seen in double with our reference data (job 65418799, 24^4:
+   shift 1 reported 0.0). One-line fix: index `true_res[0]` (and `true_res_hq[0]` on the next line).

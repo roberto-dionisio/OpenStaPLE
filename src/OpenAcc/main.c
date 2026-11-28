@@ -626,6 +626,13 @@ void main_loop(){
                                                           md_parameters.residue_metro,md_parameters.residue_md, effective_iter,
                                                           *(rankloc_accettate_which[which_mode]),which_mode,md_parameters.max_cg_iterations);
 
+#ifdef USE_QUDA
+                if(inverter_tricks.useQuda){ // per-trajectory profile of the QUDA multishift path
+                  osp_quda_print_times("trajectory");
+                  osp_quda_reset_times();
+                }
+#endif
+
                 // sync acceptance array on world master
                 sync_local_acceptances(&meas_wrap,which_mode);
 
@@ -1285,7 +1292,8 @@ void cleanup(){
   free_all_allocations();
 
 #ifdef USE_QUDA
-  osp_quda_finalize(); // needs MPI and the CUDA context: first
+  // needs MPI and the CUDA context: first (single-rank builds: also MPI_Finalize, QUDA initialised MPI)
+  osp_quda_finalize();
 #endif
 
   // MPI must be finalized while the CUDA context still exists: with a CUDA-aware

@@ -275,6 +275,7 @@ int main(int argc, char * argv[])
 {
 	if(argc < 2){ printf("usage: %s input_file [nrep]\n", argv[0]); return 1; }
 	const int nrep = (argc > 2) ? atoi(argv[2]) : 1;
+	const double rdelta_arg = (argc > 3) ? atof(argv[3]) : -1.0; // overrides QudaReliableDelta if > 0
 	setvbuf(stdout, NULL, _IOLBF, 0); // keep the output if QUDA or MPI aborts
 
 #ifdef MULTIDEVICE
@@ -312,6 +313,7 @@ int main(int argc, char * argv[])
 	inverter_tricks.useMixedPrecision = 0;
 	inverter_tricks.singlePInvAccelMultiInv = 0;
 	md_parameters.singlePrecMD = 0;
+	if(rdelta_arg > 0) inverter_tricks.qudaReliableDelta = rdelta_arg;
 	osp_quda_init(dev);
 
 	initrand((unsigned int) mc_params.seed + devinfo.myrank);
@@ -356,6 +358,7 @@ int main(int argc, char * argv[])
 	vec3_soa * h1  = alloc_vec(1, 0);     // host-only
 	vec3_soa * h2  = alloc_vec(1, 0);
 	vec3_soa * h3  = alloc_vec(1, 0);
+	vec3_soa * Xq_host = alloc_vec(MAX_APPROX_ORDER, 0);
 	d_complex * hbuf = (d_complex *) malloc((size_t) 3 * VOLH * sizeof(d_complex));
 	double * gref = (double *) malloc((size_t) 144 * VOLH * sizeof(double));
 	double * gsav = (double *) malloc((size_t) 144 * VOLH * sizeof(double));
@@ -463,6 +466,29 @@ int main(int argc, char * argv[])
 		report("M: |Mq - 4 M_host| / |4 M_host|", reldiff_slab(vq, 1.0, h1, 4.0), t_dslash, "");
 		report("M: |M_osp - M_host| / |M_host|", reldiff_slab(vo, 1.0, h1, 1.0), t_dslash, "");
 
+		// (b'), (c') with device-pointer spinors (QudaDeviceSpinors 1): must equal the host-staged results
+		{
+			const int save_dev = inverter_tricks.qudaDeviceSpinors;
+			vec3_soa * hq = h3;
+			inverter_tricks.qudaDeviceSpinors = 0;
+			osp_quda_dslash(vq, chi, 1);
+			#pragma acc update self(vq[0:1])
+			memcpy(hq, vq, sizeof(vec3_soa));
+			inverter_tricks.qudaDeviceSpinors = 1;
+			osp_quda_dslash(vq, chi, 1);
+			#pragma acc update self(vq[0:1])
+			report("device-pointer spinors: D_oe bit mismatches vs host staging", (double) bitdiff_slab(vq, hq, 0), 0, "");
+			inverter_tricks.qudaDeviceSpinors = 0;
+			osp_quda_mat(vq, chi, fp->ferm_mass);
+			#pragma acc update self(vq[0:1])
+			memcpy(hq, vq, sizeof(vec3_soa));
+			inverter_tricks.qudaDeviceSpinors = 1;
+			osp_quda_mat(vq, chi, fp->ferm_mass);
+			#pragma acc update self(vq[0:1])
+			report("device-pointer spinors: M bit mismatches vs host staging", (double) bitdiff_slab(vq, hq, 0), 0, "");
+			inverter_tricks.qudaDeviceSpinors = save_dev;
+		}
+
 		// ---------------- (d) multishift ----------------
 		// spectral range for the rescaling: [m^2, 0.85 ExpMaxEigenvalue] keeps the rescaled range inside
 		// the mother approximation (rescale_rational_approximation widens it by 0.95/1.05); the
@@ -501,8 +527,11 @@ int main(int argc, char * argv[])
 				info("OSP solution: max_i host-reference residual / res", worst / res);
 			}
 
-			for(int sp = 0; sp < 3; sp++){
+			for(int spm = 0; spm < 4; spm++){
+				// spm 0: double, host staging; 1: double, device pointers; 2: single, 3: half (device pointers)
+				const int sp = spm < 2 ? 0 : spm - 1;
 				const char * pname[3] = {"double", "single", "half"};
+				inverter_tricks.qudaDeviceSpinors = (spm != 0);
 				osp_quda_set_sloppy_precision(sp);
 				int cg_q = 0;
 				t0 = wtime();
@@ -513,9 +542,15 @@ int main(int argc, char * argv[])
 				const double dt_q = (wtime() - t0) / nrep;
 				t_quda_total += dt_q;
 				#pragma acc update self(Xq[0:n])
+				if(spm == 1){ // device pointers vs host staging, same precision: identical solutions expected
+					long nb = 0;
+					for(int i = 0; i < n; i++) nb += bitdiff_slab(&Xq[i], &Xq_host[i], 0);
+					report("multishift double: device-pointer vs host-staged X, bit mismatches", (double) nb, 0, "");
+				}
+				if(spm == 0) memcpy(Xq_host, Xq, n * sizeof(vec3_soa));
 				if(0 == devinfo.myrank)
-					printf("  -- QUDA sloppy %s: %d iterations, %.3f s per call (QUDA solve %.3f s), speed-up vs OSP %.2f\n",
-								 pname[sp], cg_q, dt_q, osp_quda_last_solve.secs, dt_osp / dt_q);
+					printf("  -- QUDA sloppy %s, %s spinors: %d iterations, %.3f s per call (QUDA solve %.3f s), speed-up vs OSP %.2f\n",
+								 pname[sp], spm ? "device" : "host-staged", cg_q, dt_q, osp_quda_last_solve.secs, dt_osp / dt_q);
 				if(0 == devinfo.myrank) printf("     shift      b_i          QUDAres/res  OSPop/res   host/res    |Xq-Xo|/|Xo|\n");
 				double w_true = 0, w_osp = 0, w_host = 0, w_diff = 0, w_chk = 0;
 				for(int i = 0; i < n; i++){
@@ -538,20 +573,46 @@ int main(int argc, char * argv[])
 					if(!(dx <= w_diff)) w_diff = dx;
 				}
 				char lbl[200];
-				if(0 == sp){ // QUDA's true_res_offset is meaningful in double only (QUDA bug, see interface)
-					sprintf(lbl, "%s, sloppy %s: max_i QUDA true res / res", cases[ic].name, pname[sp]);
+				if(0 == spm){ // QUDA's true_res_offset is meaningful in double only (QUDA bug, see interface)
+					sprintf(lbl, "%s, %s%s: max_i QUDA true res / res", cases[ic].name, pname[sp], spm ? "/dev" : "/host");
 					report(lbl, w_true / res, 1.0, "");
 				}
-				sprintf(lbl, "%s, sloppy %s: interface residual check vs test (rel)", cases[ic].name, pname[sp]);
+				sprintf(lbl, "%s, %s%s: interface residual check vs test (rel)", cases[ic].name, pname[sp], spm ? "/dev" : "/host");
 				report(lbl, w_chk, 1e-3, "");
-				sprintf(lbl, "%s, sloppy %s: max_i host-reference res / res", cases[ic].name, pname[sp]);
+				sprintf(lbl, "%s, %s%s: max_i host-reference res / res", cases[ic].name, pname[sp], spm ? "/dev" : "/host");
 				report(lbl, w_host / res, 2.0, "");
-				sprintf(lbl, "%s, sloppy %s: max_i OSP-operator res / res", cases[ic].name, pname[sp]);
+				sprintf(lbl, "%s, %s%s: max_i OSP-operator res / res", cases[ic].name, pname[sp], spm ? "/dev" : "/host");
 				report(lbl, w_osp / res, 2.0, "");
-				sprintf(lbl, "%s, sloppy %s: max_i |Xq - Xo| / |Xo|", cases[ic].name, pname[sp]);
+				sprintf(lbl, "%s, %s%s: max_i |Xq - Xo| / |Xo|", cases[ic].name, pname[sp], spm ? "/dev" : "/host");
 				info(lbl, w_diff);
 			}
 		}
+	}
+
+	// loadGaugeQuda with device pointers (QudaDeviceGauge 1, QUDA_NOTES §1.5 open question): last,
+	// because an unsupported path aborts inside QUDA
+	if(getenv("OSP_TEST_DEVICE_GAUGE")){
+		if(0 == devinfo.myrank) printf("\n (e) loadGaugeQuda from device pointers\n");
+		ferm_param * fp = &fermions_parameters[alloc_info.NDiffFlavs - 1];
+		osp_quda_set_sloppy_precision(0);
+		inverter_tricks.qudaDeviceSpinors = 1;
+		inverter_tricks.qudaDeviceGauge = 0;
+		osp_quda_invalidate_gauge();
+		osp_quda_load_gauge(conf_acc, fp->phases);
+		osp_quda_save_gauge(gref);
+		osp_quda_dslash(vo, chi, 1);
+		#pragma acc update self(vo[0:1])
+		inverter_tricks.qudaDeviceGauge = 1;
+		osp_quda_invalidate_gauge();
+		osp_quda_load_gauge(conf_acc, fp->phases);
+		osp_quda_save_gauge(gsav);
+		long nb01, nb2; double md01, md2;
+		cmp_gauge(gsav, gref, &nb01, &nb2, &md01, &md2);
+		report("device-pointer loadGaugeQuda: saved field vs host-loaded, bit mismatches", (double) (nb01 + nb2), 0, "");
+		osp_quda_dslash(vq, chi, 1);
+		#pragma acc update self(vq[0:1])
+		report("device-pointer loadGaugeQuda: D_oe bit mismatches", (double) bitdiff_slab(vq, vo, 0), 0, "");
+		inverter_tricks.qudaDeviceGauge = 0;
 	}
 
 	if(0 == devinfo.myrank){

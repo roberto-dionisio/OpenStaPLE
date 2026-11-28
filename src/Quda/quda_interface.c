@@ -49,6 +49,21 @@ extern int verbosity_lv;
 #define OSPQ_NSLOTS (MAX_APPROX_ORDER + 1)
 
 osp_quda_solve_info osp_quda_last_solve;
+osp_quda_times osp_quda_prof;
+
+static inline double wtime(void){ struct timeval t; gettimeofday(&t, NULL); return t.tv_sec + 1.0e-6 * t.tv_usec; }
+
+void osp_quda_reset_times(void){ memset(&osp_quda_prof, 0, sizeof(osp_quda_prof)); }
+
+void osp_quda_print_times(const char * label)
+{
+	const osp_quda_times * p = &osp_quda_prof;
+	if(0 != devinfo.myrank) return;
+	printf("QUDA PROFILE %s: calls %d, gauge loads %d, iterations %ld, total %.3f s: gauge pack %.3f, gauge D2H %.3f, "
+				 "loadGaugeQuda %.3f, spinor in %.3f, invertMultiShiftQuda %.3f, spinor out %.3f, residual recheck %.3f\n",
+				 label, p->ncalls, p->nloads, p->iters, p->total, p->gauge_pack, p->gauge_d2h, p->gauge_load, p->spinor_in,
+				 p->solve, p->spinor_out, p->recheck);
+}
 
 static int quda_initialized = 0;
 static int quda_mpi_initialized_here = 0;
@@ -60,6 +75,24 @@ static int gauge_valid = 0;         // QUDA holds what gauge_h holds
 static QudaPrecision sloppy_prec = QUDA_DOUBLE_PRECISION;
 
 static d_complex * stage = NULL;    // spinor staging [OSPQ_NSLOTS][VolCB][3], host + device copy
+static d_complex * stage_d = NULL;  // device address of stage (acc_deviceptr)
+static double * gauge_d = NULL;     // device address of gauge_h
+static void * gauge_ptr_d[4];
+
+// quda::qudaDeviceSynchronize_(const char *func, const char *file, const char *line), include/quda_api.h:200,
+// lib/targets/cuda/quda_api.cpp:590 (cuCtxSynchronize / cudaDeviceSynchronize); exported C++ symbol of libquda.
+// Needed with device-pointer spinors: QUDA's last D2D copy into our buffers runs on QUDA's stream.
+extern void _ZN4quda22qudaDeviceSynchronize_EPKcS1_S1_(const char *, const char *, const char *);
+static void quda_device_sync(void){ _ZN4quda22qudaDeviceSynchronize_EPKcS1_S1_("osp_quda", __FILE__, "0"); }
+
+static void osp_quda_atexit(void)
+{
+	// exit() while QUDA is initialised (e.g. a critical inverter failure): without endQuda the static
+	// QUDA objects are destroyed after the device/pool teardown and abort with a double free.
+	int fin = 0;
+	MPI_Finalized(&fin);
+	if(quda_initialized && !fin) endQuda();
+}
 static vec3_soa * chk = NULL;       // [2] device work vectors for the residual check
 
 static QudaVerbosity osp_quda_verbosity(void)
@@ -142,15 +175,21 @@ void osp_quda_init(int device)
 	#pragma acc enter data copyin(gauge_h[0:OSPQ_GSIZE])
 	#pragma acc enter data copyin(stage[0:OSPQ_NSLOTS*OSPQ_VSIZE])
 	#pragma acc enter data copyin(chk[0:2])
+	stage_d = (d_complex *) acc_deviceptr(stage);
+	gauge_d = (double *) acc_deviceptr(gauge_h);
+	for(int mu = 0; mu < 4; mu++) gauge_ptr_d[mu] = (void *) (gauge_d + mu * OSPQ_GDIR);
 	for(int mu = 0; mu < 4; mu++) gauge_ptr[mu] = (void *) (gauge_h + mu * OSPQ_GDIR);
 	gauge_valid = 0;
 
 	memset(&osp_quda_last_solve, 0, sizeof(osp_quda_last_solve));
 	quda_initialized = 1;
+	atexit(osp_quda_atexit);
 	if(0 == devinfo.myrank)
-		printf("QUDA initialised: device %d, comms grid 1x1x1x%d, local %dx%dx%dx%d, sloppy precision %d, reliable_delta %g\n",
+		printf("QUDA initialised: device %d, comms grid 1x1x1x%d, local %dx%dx%dx%d, sloppy precision %d, reliable_delta %g, "
+					 "device spinors %d, device gauge %d, residual check %d\n",
 					 device, NRANKS_D3, LOC_N0, LOC_N1, LOC_N2, LOC_N3, (int) sloppy_prec,
-					 inverter_tricks.qudaReliableDelta);
+					 inverter_tricks.qudaReliableDelta, inverter_tricks.qudaDeviceSpinors, inverter_tricks.qudaDeviceGauge,
+					 inverter_tricks.qudaResidualCheck);
 }
 
 void osp_quda_finalize(void)
@@ -159,6 +198,7 @@ void osp_quda_finalize(void)
 	if(0 == devinfo.myrank)
 		printf("QUDA finalise: %d gauge loads, %d skipped (unchanged field)\n",
 					 osp_quda_last_solve.gauge_reloads, osp_quda_last_solve.gauge_skips);
+	osp_quda_print_times("since last reset");
 	endQuda(); // quda.h:1051
 	#pragma acc exit data delete(gauge_h)
 	#pragma acc exit data delete(stage)
@@ -242,17 +282,33 @@ int osp_quda_load_gauge(const su3_soa * u, const double_soa * phases)
 		printf("MPI%02d - osp_quda_load_gauge: QUDA not initialised\n", devinfo.myrank);
 		MPI_Abort(MPI_COMM_WORLD, 1);
 	}
+	double t0 = wtime();
 	int ndiff = pack_gauge_dev(u, phases);
 	int gdiff = 0;
 	MPI_Allreduce(&ndiff, &gdiff, 1, MPI_INT, MPI_SUM, osp_comm); // loadGaugeQuda is collective
+	double t1 = wtime();
+	osp_quda_prof.gauge_pack += t1 - t0;
 	if(gauge_valid && 0 == gdiff){
 		osp_quda_last_solve.gauge_skips++;
 		return 0;
 	}
-	#pragma acc update self(gauge_h[0:OSPQ_GSIZE])
 	QudaGaugeParam gp;
 	set_gauge_param(&gp);
-	loadGaugeQuda((void *) gauge_ptr, &gp); // quda.h:1164; frees and replaces the previous field
+	if(!inverter_tricks.qudaDeviceGauge){
+		#pragma acc update self(gauge_h[0:OSPQ_GSIZE])
+	}
+	double t2 = wtime();
+	if(inverter_tricks.qudaDeviceGauge){
+		// QDP order with device pointers (QUDA_NOTES §1.5 open question; validated by quda_solver_test (a))
+		gp.location = QUDA_CUDA_FIELD_LOCATION;
+		loadGaugeQuda((void *) gauge_ptr_d, &gp);
+	}else{
+		loadGaugeQuda((void *) gauge_ptr, &gp); // quda.h:1164; frees and replaces the previous field
+	}
+	double t3 = wtime();
+	osp_quda_prof.gauge_d2h += t2 - t1;
+	osp_quda_prof.gauge_load += t3 - t2;
+	osp_quda_prof.nloads++;
 	gauge_valid = 1;
 	osp_quda_last_solve.gauge_reloads++;
 	if(0 == devinfo.myrank && verbosity_lv > 3)
@@ -262,7 +318,11 @@ int osp_quda_load_gauge(const su3_soa * u, const double_soa * phases)
 
 void osp_quda_invalidate_gauge(void){ gauge_valid = 0; }
 
-const double * osp_quda_gauge_host_buffer(void){ return gauge_h; }
+const double * osp_quda_gauge_host_buffer(void)
+{
+	#pragma acc update self(gauge_h[0:OSPQ_GSIZE])
+	return gauge_h;
+}
 
 void osp_quda_save_gauge(double * qdp_out)
 {
@@ -276,24 +336,36 @@ void osp_quda_save_gauge(double * qdp_out)
 // ---------------------------------------------------------------------------------------
 // spinors
 
-static void pack_vec_dev(const vec3_soa * in, int slot)
+// local slab of `in` -> stage[slot] (QUDA_DIRAC_ORDER) on the device; returns the local |in|^2.
+// to_host: also copy the slot to the host copy of stage (host staging).
+static double pack_vec_dev(const vec3_soa * in, int slot, int to_host)
 {
 	const size_t off = (size_t) slot * OSPQ_VSIZE;
-	#pragma acc parallel loop present(in) present(stage)
+	double n2 = 0.0;
+	#pragma acc parallel loop present(in) present(stage) reduction(+:n2)
 	for(int i = 0; i < OSPQ_VOLH; i++){
 		const int ih = i + OSPQ_HOFF;
-		stage[off + 3*i + 0] = in->c0[ih];
-		stage[off + 3*i + 1] = in->c1[ih];
-		stage[off + 3*i + 2] = in->c2[ih];
+		const d_complex a = in->c0[ih], b = in->c1[ih], c = in->c2[ih];
+		stage[off + 3*i + 0] = a;
+		stage[off + 3*i + 1] = b;
+		stage[off + 3*i + 2] = c;
+		n2 += creal(a)*creal(a) + cimag(a)*cimag(a) + creal(b)*creal(b) + cimag(b)*cimag(b)
+			+ creal(c)*creal(c) + cimag(c)*cimag(c);
 	}
-	#pragma acc update self(stage[off:OSPQ_VSIZE])
+	if(to_host){
+		#pragma acc update self(stage[off:OSPQ_VSIZE])
+	}
+	return n2;
 }
 
-// out = scale * stage[slot] on the local slab, 0 on all other half-sites, then halo exchange
-static void unpack_vec_dev(int slot, vec3_soa * out, double scale)
+// out = scale * stage[slot] on the local slab, 0 on all other half-sites, then halo exchange.
+// from_host: first copy the host copy of the slot to the device (host staging).
+static void unpack_vec_dev(int slot, vec3_soa * out, double scale, int from_host)
 {
 	const size_t off = (size_t) slot * OSPQ_VSIZE;
-	#pragma acc update device(stage[off:OSPQ_VSIZE])
+	if(from_host){
+		#pragma acc update device(stage[off:OSPQ_VSIZE])
+	}
 	#pragma acc parallel loop present(out) present(stage)
 	for(int ih = 0; ih < sizeh; ih++){
 		const int i = ih - OSPQ_HOFF;
@@ -312,16 +384,27 @@ static void unpack_vec_dev(int slot, vec3_soa * out, double scale)
 #endif
 }
 
+// QUDA-side address of a staging slot: device address with device-pointer spinors, else host
+static void * slot_ptr(int slot, int dev)
+{
+	return dev ? (void *) (stage_d + (size_t) slot * OSPQ_VSIZE) : (void *) (stage + (size_t) slot * OSPQ_VSIZE);
+}
+static void set_locations(QudaInvertParam * ip, int dev)
+{
+	ip->input_location = dev ? QUDA_CUDA_FIELD_LOCATION : QUDA_CPU_FIELD_LOCATION;
+	ip->output_location = ip->input_location;
+}
+
 void osp_quda_pack_vec(const vec3_soa * in, d_complex * host_out)
 {
-	pack_vec_dev(in, 0);
+	pack_vec_dev(in, 0, 1);
 	memcpy(host_out, stage, OSPQ_VSIZE * sizeof(d_complex));
 }
 
 void osp_quda_unpack_vec(const d_complex * host_in, vec3_soa * out, double scale)
 {
 	memcpy(stage, host_in, OSPQ_VSIZE * sizeof(d_complex));
-	unpack_vec_dev(0, out, scale);
+	unpack_vec_dev(0, out, scale, 1);
 }
 
 static void set_invert_param(QudaInvertParam * ip, double mass)
@@ -332,21 +415,27 @@ static void set_invert_param(QudaInvertParam * ip, double mass)
 
 void osp_quda_dslash(vec3_soa * out, const vec3_soa * in, int osp_out_parity)
 {
+	const int dev = inverter_tricks.qudaDeviceSpinors;
 	QudaInvertParam ip;
 	set_invert_param(&ip, 0.0);
-	pack_vec_dev(in, 0);
-	dslashQuda((void *) (stage + OSPQ_VSIZE), (void *) stage, &ip,
+	set_locations(&ip, dev);
+	pack_vec_dev(in, 0, !dev);
+	dslashQuda(slot_ptr(1, dev), slot_ptr(0, dev), &ip,
 						 OSPQ_QPAR(osp_out_parity) ? QUDA_ODD_PARITY : QUDA_EVEN_PARITY); // quda.h:1316, destination parity
-	unpack_vec_dev(1, out, 1.0);
+	if(dev) quda_device_sync();
+	unpack_vec_dev(1, out, 1.0, !dev);
 }
 
 void osp_quda_mat(vec3_soa * out, const vec3_soa * in, double mass)
 {
+	const int dev = inverter_tricks.qudaDeviceSpinors;
 	QudaInvertParam ip;
 	set_invert_param(&ip, mass);
-	pack_vec_dev(in, 0);
-	MatQuda((void *) (stage + OSPQ_VSIZE), (void *) stage, &ip); // quda.h:1378
-	unpack_vec_dev(1, out, 1.0);
+	set_locations(&ip, dev);
+	pack_vec_dev(in, 0, !dev);
+	MatQuda(slot_ptr(1, dev), slot_ptr(0, dev), &ip); // quda.h:1378
+	if(dev) quda_device_sync();
+	unpack_vec_dev(1, out, 1.0, !dev);
 }
 
 // ---------------------------------------------------------------------------------------
@@ -380,10 +469,11 @@ void osp_quda_mat_host(d_complex * out, const d_complex * in, double mass)
 }
 
 static int multishift_core(void ** hx, void * hb, double mass, int n, const double * shifts, const int * order,
-													 double res, int max_cg)
+													 double res, int max_cg, int dev)
 {
 	QudaInvertParam ip;
 	set_invert_param(&ip, mass);
+	set_locations(&ip, dev);
 	ip.tol = res;
 	ip.maxiter = max_cg;
 	ip.num_offset = n;
@@ -392,6 +482,7 @@ static int multishift_core(void ** hx, void * hb, double mass, int n, const doub
 		ip.tol_offset[k] = res;                                // relative L2 norm in both codes
 	}
 	invertMultiShiftQuda(hx, hb, &ip); // quda.h:1271
+	if(dev) quda_device_sync(); // QUDA's D2D copies into our buffers are on QUDA's stream
 	for(int k = 0; k < n; k++){
 		osp_quda_last_solve.true_res[order[k]] = ip.true_res_offset[k]; // overwritten by osp_quda_multishift
 		osp_quda_last_solve.quda_true_res[order[k]] = ip.true_res_offset[k];
@@ -421,7 +512,7 @@ int osp_quda_multishift_host(d_complex ** x, const d_complex * b, double mass, i
 	void * hx[QUDA_MAX_MULTI_SHIFT];
 	sort_shifts(n, shifts, order);
 	for(int k = 0; k < n; k++) hx[k] = (void *) x[order[k]];
-	const int iter = multishift_core(hx, (void *) b, mass, n, shifts, order, res, max_cg);
+	const int iter = multishift_core(hx, (void *) b, mass, n, shifts, order, res, max_cg, 0);
 	for(int i = 0; i < n; i++)
 		for(size_t k = 0; k < OSPQ_VSIZE; k++) x[i][k] *= 4.0; // X_i(OSP) = 4 x_i(QUDA)
 	return iter;
@@ -441,18 +532,16 @@ int osp_quda_multishift(const su3_soa * u, ferm_param * pars, const RationalAppr
 		MPI_Abort(MPI_COMM_WORLD, 1);
 	}
 
+	const double tw0 = wtime();
 	osp_quda_load_gauge(u, pars->phases);
 
 	// QUDA needs ascending offsets: sort the shifts (OSP Remez files are ascending, nothing enforces it)
 	int order[MAX_APPROX_ORDER];
 	sort_shifts(n, approx->RA_b, order);
 
-	pack_vec_dev(in, 0);
-	double norm2_loc = 0.0, norm2 = 0.0;
-	for(size_t k = 0; k < OSPQ_VSIZE; k++){
-		const double re = creal(stage[k]), im = cimag(stage[k]);
-		norm2_loc += re*re + im*im;
-	}
+	const int dev = inverter_tricks.qudaDeviceSpinors;
+	const double tw1 = wtime();
+	double norm2_loc = pack_vec_dev(in, 0, !dev), norm2 = 0.0;
 	MPI_Allreduce(&norm2_loc, &norm2, 1, MPI_DOUBLE, MPI_SUM, osp_comm);
 
 	osp_quda_last_solve.nshifts = n;
@@ -461,8 +550,7 @@ int osp_quda_multishift(const su3_soa * u, ferm_param * pars, const RationalAppr
 	osp_quda_last_solve.gflops = 0;
 	if(0.0 == norm2){ // QUDA errors out on a zero source; the solution is 0
 		for(int i = 0; i < n; i++){
-			memset(stage + (size_t)(1 + i) * OSPQ_VSIZE, 0, OSPQ_VSIZE * sizeof(d_complex));
-			unpack_vec_dev(1 + i, &out[i], 0.0);
+			unpack_vec_dev(0, &out[i], 0.0, 0); // scale 0: zero vector
 			osp_quda_last_solve.true_res[i] = 0.0;
 			osp_quda_last_solve.iter_res[i] = 0.0;
 		}
@@ -471,19 +559,23 @@ int osp_quda_multishift(const su3_soa * u, ferm_param * pars, const RationalAppr
 	}
 
 	void * hx[QUDA_MAX_MULTI_SHIFT];
-	for(int k = 0; k < n; k++) hx[k] = (void *) (stage + (size_t)(1 + k) * OSPQ_VSIZE);
+	for(int k = 0; k < n; k++) hx[k] = slot_ptr(1 + k, dev);
 	gettimeofday(&t1, NULL);
-	const int iter = multishift_core(hx, (void *) stage, pars->ferm_mass, n, approx->RA_b, order, res, max_cg);
+	const double ts0 = wtime();
+	const int iter = multishift_core(hx, slot_ptr(0, dev), pars->ferm_mass, n, approx->RA_b, order, res, max_cg, dev);
+	const double ts1 = wtime();
 	gettimeofday(&t2, NULL);
 
-	for(int k = 0; k < n; k++) unpack_vec_dev(1 + k, &out[order[k]], 4.0); // X_i(OSP) = 4 x_k(QUDA)
+	const double tw2 = wtime();
+	for(int k = 0; k < n; k++) unpack_vec_dev(1 + k, &out[order[k]], 4.0, !dev); // X_i(OSP) = 4 x_k(QUDA)
+	const double tw3 = wtime();
 
 	// True residual of every shift with OSP's operator, as at the end of multishift_invert()
 	// (~2 dslash per shift, ~1% of the solve). QUDA's own true_res_offset is not usable with
 	// mixed precision (see quda_interface.h).
 	int check = 1;
-	const double source_norm = l2norm2_global(in);
-	for(int i = 0; i < n; i++){
+	const double source_norm = inverter_tricks.qudaResidualCheck ? l2norm2_global(in) : 0.0;
+	for(int i = 0; i < n && inverter_tricks.qudaResidualCheck; i++){
 		fermion_matrix_multiplication_shifted(u, &chk[0], &out[i], &chk[1], pars, approx->RA_b[i]);
 		combine_in1_minus_in2(in, &chk[0], &chk[1]);
 		const double r2 = l2norm2_global(&chk[1]) / source_norm;
@@ -493,6 +585,14 @@ int osp_quda_multishift(const su3_soa * u, ferm_param * pars, const RationalAppr
 	}
 	*cg_return = iter;
 	multishift_invert_iterations += iter;
+	const double tw4 = wtime();
+	osp_quda_prof.ncalls++;
+	osp_quda_prof.iters += iter;
+	osp_quda_prof.spinor_in += ts0 - tw1;
+	osp_quda_prof.solve += ts1 - ts0;
+	osp_quda_prof.spinor_out += tw3 - tw2;
+	osp_quda_prof.recheck += tw4 - tw3;
+	osp_quda_prof.total += tw4 - tw0;
 
 	if(0 == devinfo.myrank && verbosity_lv > 0){
 		struct timeval t3;
