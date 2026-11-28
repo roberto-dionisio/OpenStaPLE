@@ -204,10 +204,38 @@ QUDA multishift time per call at 1e-12, 24^4 (tuned): light md (11 shifts, 1801 
 0.58 s on 2, 0.40 s on 4 (double); 0.46 s on 4 GPUs with single sloppy (3197 it). Strange md (9 shifts,
 488 it): 0.25 / 0.15 / 0.10 s.
 
+### 6c. After the toolchain fix #1 (quda-port a542844 merged, 9d6642d; job 65420272)
+
+Builds with the fix (+ `stouting.c` at `-O1 -Minline` for `quda_r1`/`quda_r4`,
+`scripts/quda_solver/stout_o1.sh`, workaround for miscompile #2):
+
+- `quda_solver_test` PASS on conf_r1 / conf_r2 / conf_r4 (76/78/78 checks) and on a **Wilson**
+  2-rank build (`quda_w2`, D3_HALO = 1: OSP-even = QUDA-odd, `QUDA_MATPC_ODD_ODD`) with the
+  charged random conf (78 checks). Same numbers as §6 (OSP's Dirac operator was already correct).
+- **HMC, 1 trajectory, 24^4, NmdSteps 4, same seed, UseQuda 0 vs 1** (`runs/quda_solver/hmc_r{1,4}_q{0,1}`):
+
+  | GPUs | | S_g out | S_mom out | S_f out | ΔH | plaquette |
+  |---|---|---|---|---|---|---|
+  | 1 | OSP | −6340395.973925 | 5311368.804691 | 1493492.630883 | 1.430e-4 | 0.539669599562375 |
+  | 1 | QUDA | −6340395.973898 | 5311368.804693 | 1493492.630887 | 1.763e-4 | 0.539669599560138 |
+  | 4 | OSP | −6338239.126646 | 5308114.349780 | 1493808.976850 | −0.965253 | 0.539473473013908 |
+  | 4 | QUDA | −6338239.126615 | 5308114.349774 | 1493808.976860 | −0.965217 | 0.539473473011039 |
+
+  (1 and 4 GPUs have different momenta: per-rank RNG.) Differences 3e-5 in ΔH on actions of
+  O(1e6), plaquette equal to 3e-12: consistent with residue_md = 1e-7 / residue_metro = 1e-8.
+  The QUDA run loaded the gauge field 9 times (start + 8 updated smeared confs) and skipped 24
+  reloads (heat bath, accept/reject and the second flavour reuse the loaded field).
+- The 4-rank UseQuda 0 run segfaults **after** the end of the trajectory, in `MPI_Finalize`
+  (UCX CUDA transport cleanup after `acc_shutdown` destroyed the context): OSP's `cleanup()` order
+  with HPC-X, pre-existing and unrelated to QUDA (the UseQuda 1 run exits cleanly).
+
 ## 7. Open problems
 
-- OSP built with nvhpc 24.5 gives wrong results in the gauge/smearing kernels (toolchain agent):
-  the full HMC comparison UseQuda 0 vs 1 (`runs/quda_solver/hmc_r{1,4}_q{0,1}`) waits for the fix.
+- Full RHMC with StoutSteps > 0 on nvhpc 24.5 needs the `stouting.c` workaround until miscompile
+  #2 is fixed.
+- Speed: the QUDA multishift is only 1.1-1.8× faster than OSP's (bandwidth-bound shift updates,
+  host staging, mixed precision refines every shift in double). Next: device-resident spinors
+  (step B), mixed-precision tuning (refinement policy, `reliable_delta`), pinned buffers.
 - `exit()` from OSP while QUDA is initialised (e.g. a critical inverter failure) ends in a
   double-free abort in QUDA's static destructors (`__cxa_finalize`, no `endQuda` called);
   harmless (the run is aborting anyway) but noisy.
@@ -217,5 +245,6 @@ QUDA multishift time per call at 1e-12, 24^4 (tuned): light md (11 shifts, 1801 
 
 | date (UTC) | job id | nodes | wall | purpose | result |
 |---|---|---|---|---|---|
+| 2026-11-28 13:13-13:17 | 65420272 | 1 (4 GPU) | 3:36 | after toolchain fix #1: quda_solver_test conf r1/r2/r4 + Wilson r2; HMC 1 traj UseQuda 0 vs 1 on 1 and 4 GPUs | all PASS; HMC: ΔH agrees to 3e-5, plaquette to 3e-12; UseQuda 0 4-rank segfault in MPI_Finalize (pre-existing) |
 | 2026-11-28 12:57-12:58 | 65418799 | 1 (4 GPU) | 0:56 | quda_ref_check vs tests/reference (L8 charged, L24), 1/2/4 ranks, double + single, physical order | all 10 runs PASS (§6b) |
 | 2026-11-28 12:30-12:52 | 65416562 | 1 (4 GPU) | 22:07 (cancelled when done) | quda_solver_test 24^4 conf/random-charged conf on 1/2/4 ranks (TLSM builds quda_r{1,2,4}); 1-traj HMC UseQuda 0/1 | first round: all layout/dslash/Mat checks pass, mixed-precision QUDA true_res bookkeeping bug found; after the fix all 6 runs PASS; HMC aborted in RA range check (nvhpc 24.5 smearing) |
