@@ -1292,8 +1292,7 @@ void cleanup(){
   free_all_allocations();
 
 #ifdef USE_QUDA
-  // endQuda before MPI_Finalize and before the OpenACC context goes away (single-rank builds:
-  // osp_quda_finalize also calls MPI_Finalize, since it initialised MPI)
+  // needs MPI and the CUDA context: first (single-rank builds: also MPI_Finalize, QUDA initialised MPI)
   osp_quda_finalize();
 #endif
 

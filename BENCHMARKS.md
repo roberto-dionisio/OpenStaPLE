@@ -18,6 +18,7 @@ Owner: validator. Every SLURM job of the project is logged here.
 | 2026-11-28 12:52 | 65417738 | 1×4 | 0:12 | dbg | regression REF quda-port 42d21b2 vs NEW = 42d21b2 + wip/toolchain 6e7c3a6 | aborted: MeasStout 1 in the inputs crashes (pre-existing, see below); MeasStout made a separate step |
 | 2026-11-28 12:52 | 65417986 | 1×4 | 4:38 | dbg | same, retry | **PASSED**: NEW bit-identical to REF |
 | 2026-11-28 13:24 | 65420992 | 1×4 | 4:35 | dbg | regression REF quda-port 7ac0d1a vs NEW = 7ac0d1a + wip/toolchain head ac59350 (9cb5a65 stouting.c compute_loc_Lambda + ac59350 main.c MPI finalize order) | **PASSED**: bit-identical |
+| 2026-11-28 13:31 | 65421234 | 2×4 | 9:38 | dbg | QUDA solver validation (wip/quda-solver bcea833 + toolchain ac59350, nvhpc 24.5 + HPC-X): 24^4 8 traj, UseQuda 0/1 double/1 single on 4 GPU and 1 GPU, plain build | **PASS** (a,b,c), see below |
 
 ## Pre-existing data (not from this project's jobs)
 
@@ -301,3 +302,52 @@ main dp/sp (actions, plaq, rect, Polyakov, dH), cooled topology, inverter dp/sp,
 MeasStout abort). Note: the 2-rank no-random `main` runs segfault in a `printf` after "Allocated memory before the
 shutdown", in REF and NEW alike and already in job 65414960 (OpenMPI 3.1.5), i.e. after all output is written;
 ac59350 does not change that on the old stack.
+
+## Phase 2: independent validation of the QUDA multishift solver (job 65421234)
+
+Source: `git archive wip/quda-solver` at **bcea833** + `git diff 6e7c3a6..ac59350 -- src` (toolchain fix #2 9cb5a65
+in `stouting.c`, and ac59350 in `main.c`, merged: the merge was used instead of the `stout_o1.sh` -O1 workaround), in
+`runs/qsolver_val/src` (SOURCE file). Built with the author's `scripts/quda_solver/build.sh` (nvhpc 24.5 + gcc 12.2 +
+HPC-X 2.19, `-O3`, QUDA af7e150): `build_q4` (24^3×6, 4 ranks, `--with-quda`), `build_q1` (24^4, 1 rank,
+`--with-quda`), `build_n4` (24^3×6, 4 ranks, no QUDA). Runs: Phase-0 setup (new_LCP input, conf 7000, seed 12345,
+no cooling, 8 traj), `srun` direct launch, defaults otherwise (host staging, `QudaReliableDelta` 0.1, own tunecache copy).
+Later commits on wip/quda-solver (0f9b2f4 device spinors, 8aabdd3, 6618b6c, 0de66f4) are **not** covered.
+Tables: `python3 tests/quda/compare_solver_val.py runs/qsolver_val/job_65421234` (full output in `compare.md` there).
+
+**(a) nvhpc 24.5 build, UseQuda 0, 4 GPUs vs old stack Phase 0 (job 65414300): PASS.** Same 8 trajectories, all
+accepted; |ΔH_new − ΔH_old| ≤ 2.5e-8 (ΔH 0.047359914 vs 0.047359911, ...), plaquette equal to ≤ 1.2e-14, CG-M counts
+equal or +1. (1 GPU: the first two ΔH agree with the old-stack 1-GPU run of job 65415171 to 6e-9 and 8e-9.)
+So the nvhpc 24.5 build with both miscompile workarounds reproduces the old stack to round-off.
+
+**(b) UseQuda 1, same binary: PASS.** Per trajectory vs UseQuda 0 (same seed, same accept/reject everywhere):
+
+| GPUs | sloppy | max \|ΔH_Q − ΔH_OSP\| | max \|plaq diff\| | ⟨ΔH⟩ / ⟨e^{−ΔH}⟩ (8 traj) | CG-M iters/traj vs OSP |
+|------|--------|------------------------|--------------------|-----------------------------|------------------------|
+| 4 | double | 3.6e-5 | 1.5e-11 | +0.0120 / 0.989 | −330 … −358 (of 67.6k) |
+| 4 | single | 1.3e-4 | 1.1e-11 | +0.0121 / 0.989 | +2.1k (refinement in double) |
+| 1 | double | 4.4e-5 | 5.6e-11 | −0.0048 / 1.006 | −325 … −364 |
+| 1 | single | 1.4e-4 | 8.0e-11 | −0.0047 / 1.006 | +2.1k … +2.2k |
+
+(UseQuda 0 itself: 4 GPU ⟨ΔH⟩ +0.0120, ⟨e^{−ΔH}⟩ 0.989; 1 GPU −0.0048 / 1.006; 1 and 4 GPUs differ because the RNG is
+per rank.) ΔH differences of O(1e-5…1e-4) on actions of O(1e6) are what residue_md 1e-7 / residue_metro 1e-8 allow.
+
+**(c) `--with-quda` build with UseQuda 0 vs the plain build of the same stack: PASS, bit-identical** (first 3
+trajectories: every md_diagnostics action line and gauge_obs line identical as text).
+
+Timings, 24^4, s/traj (mean of traj 2–8; traj 1 within 0.1 s of MD, +0.6–1.2 s total):
+
+| GPUs | build / mode | MD | total | speed-up (total) vs old stack, same GPUs |
+|------|--------------|----|-------|------------------------------------------|
+| 4 | old stack (nvhpc 20.9, OpenMPI 3.1.5), Phase 0 | 37.31 | 42.07 | 1.00 |
+| 4 | nvhpc 24.5 + HPC-X, UseQuda 0 | 21.96 | 25.20 | 1.67 |
+| 4 | UseQuda 1, double sloppy | 15.78 | 18.47 | 2.28 |
+| 4 | UseQuda 1, single sloppy | 12.91 | 15.51 | **2.71** |
+| 1 | old stack, Phase 0 (job 65415171) | 46.76 | 52.65 | 1.00 |
+| 1 | nvhpc 24.5, UseQuda 0 | 43.99 | 49.37 | 1.07 |
+| 1 | UseQuda 1, double sloppy | 39.49 | 44.42 | 1.19 |
+| 1 | UseQuda 1, single sloppy | 28.94 | 33.31 | 1.58 |
+
+(1-GPU runs: three at a time on one node, which Phase 0 showed costs nothing.) Most of the 4-GPU gain without QUDA
+(1.67×) comes from the new stack itself: HPC-X/UCX instead of OpenMPI 3.1.5 for the halo exchanges. Node throughput,
+24^4: 1 stream × 4 GPU single sloppy = 232 traj/node-h; 4 streams × 1 GPU single sloppy ≈ 430 traj/node-h (assuming no
+interference, as measured for the old stack) vs 82 for the production layout today.
