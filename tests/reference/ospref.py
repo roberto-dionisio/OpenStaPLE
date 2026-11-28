@@ -111,6 +111,19 @@ def su3_check(u):
     return float(np.max(np.abs(uu))), float(np.max(np.abs(np.linalg.det(u) - 1)))
 
 
+def hop(U, th, v):
+    """OSP's 1/2-normalised staggered hop, both parities: (D v)(x) = 1/2 sum_mu [e^{i th_mu(x)} U_mu(x) v(x+mu)
+    - e^{-i th_mu(x-mu)} U_mu(x-mu)^dag v(x-mu)];  U (nt,nz,ny,nx,4,3,3), th (...,4), v (nt,nz,ny,nx,3)"""
+    Ut = np.exp(1j * th)[..., None, None] * U
+    out = np.zeros_like(v)
+    for mu in range(4):
+        ax = 3 - mu
+        out += np.einsum("...ij,...j->...i", Ut[..., mu, :, :], np.roll(v, -1, axis=ax))
+        Um = np.roll(Ut[..., mu, :, :], 1, axis=ax)
+        out -= np.einsum("...ji,...j->...i", Um.conj(), np.roll(v, 1, axis=ax))
+    return 0.5 * out
+
+
 def check_dir(D):
     """consistency checks that need no OpenStaPLE: SU(3)-ness, seeded fields regenerable, anti-hermiticity"""
     s = json.load(open(os.path.join(D, "summary.json")))
@@ -137,7 +150,39 @@ def check_dir(D):
             ah = np.max(np.abs(f[0] + np.conj(np.swapaxes(f[0], -1, -2))))
             tr = np.max(np.abs(np.trace(f[0], axis1=-2, axis2=-1)))
             print(f"  {nm}: max|F+F^+| {ah:.2e}  max|TrF| {tr:.2e}  |F| {np.linalg.norm(f[0]):.6e}")
+    for fl in s.get("flavours", []):
+        p = os.path.join(D, f"phases_{fl['name']}.osp")
+        if not os.path.exists(p):
+            continue
+        h, m, th = read(p)
+        nx, ny, nz, nt = h["dims"]
+        t, z, y, x = np.meshgrid(np.arange(nt), np.arange(nz), np.arange(ny), np.arange(nx), indexing="ij")
+        eta = np.stack([np.ones_like(x), (-1) ** x, (-1) ** (x + y), (-1) ** (x + y + z)], axis=-1).astype(float)
+        eta[..., 3] *= np.where(t == nt - 1, -1.0, 1.0)          # antiperiodic time BC
+        if fl["charge"] == 0 and fl["mu_over_pi_T"] == 0:
+            print(f"  phases_{fl['name']}: max|cos(theta) - eta*bc| {np.max(np.abs(np.cos(th[0]) - eta)):.2e} (KS phases in physical x,y,z,t)")
+        else:
+            # remove eta*bc, the rest is the U(1)+mu phase; mu: + pi*mu/nt on every t link
+            rest = np.angle(np.exp(1j * th[0]) * eta)
+            print(f"  phases_{fl['name']}: U(1)+mu part: t-links mean {rest[..., 3].mean():+.6f} (pi*mu/nt = {np.pi * fl['mu_over_pi_T'] / nt:+.6f} "
+                  f"if the B/E twist averages out), max|angle| {np.max(np.abs(rest)):.3f}")
     p = os.path.join(D, "src_chi_even.osp")
+    if os.path.exists(p) and s.get("flavours"):
+        hv, _, V = read(os.path.join(D, "conf_smeared.osp"))
+        hc, _, chi = read(p)
+        chi_f = vec_to_full(hc, chi[0])
+        for fl in s["flavours"]:
+            _, _, th = read(os.path.join(D, f"phases_{fl['name']}.osp"))
+            doe = hop(V[0], th[0], chi_f)
+            ho, _, ref = read(os.path.join(D, f"Doe_chi_{fl['name']}.osp"))
+            ref_f = vec_to_full(ho, ref[0])
+            odd = parity_mask(hc["dims"]) == 1
+            r1 = np.linalg.norm(doe[odd] - ref_f[odd]) / np.linalg.norm(ref_f[odd])
+            mchi = fl["mass"] ** 2 * chi_f - hop(V[0], th[0], np.where(odd[..., None], doe, 0))
+            hm, _, mref = read(os.path.join(D, f"M_chi_{fl['name']}.osp"))
+            ev = ~odd
+            r2 = np.linalg.norm(mchi[ev] - vec_to_full(hm, mref[0])[ev]) / np.linalg.norm(mchi[ev])
+            print(f"  numpy D_oe chi vs Doe_chi_{fl['name']}: rel {r1:.2e};  numpy M chi vs M_chi_{fl['name']}: rel {r2:.2e}")
     if os.path.exists(p):
         h, m, v = read(p)
         nx, ny, nz, nt = h["dims"]
