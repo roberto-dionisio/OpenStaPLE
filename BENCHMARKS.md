@@ -25,6 +25,11 @@ from an equilibrated conf, MD time per trajectory:
 
 Same file, stout 1 GPU (old stack): 36.1 s/traj MD.
 
+Note on the user's data (seen while copying, nothing modified): in `new_LCP/L24_T24_b3.750`, `run1/save_conf` and
+`run3/save_conf` are truncated (184,549,376 bytes instead of 191,113,4xx for a 24^4 ILDG conf; run2/run4 are fine) and
+the last restarts of those streams failed with `Error in reading file: ../../src/OpenAcc/io.c ,627` (logs 19250243,
+18739192). Restarting them needs the last `stored_conf.*` (7000 for run1); gauge_obs lines after it would be orphaned.
+
 ## Phase 0 baseline
 
 All Phase 0 numbers: old stack only (nvhpc 20.9 = pgcc 20.9-0, CUDA 11.0 bundled, OpenMPI 3.1.5 bundled),
