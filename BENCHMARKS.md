@@ -60,3 +60,41 @@ eval_ratapprox. **No compile errors**; the only warnings are the usual `restrict
 | HEX (0,0.25,0.2), extrapolated | 1.25e-11 | 1.60e-12 |
 | HEX (0.45,0.4,0.3), extrapolated | 4.31e-12 | 7.84e-11 |
 | verdict | **PASSED: 0 failure(s)** | PASSED |
+
+
+### 0.3 Reference production setup, 24^4, 1 node / 4 GPUs (job 65414300)
+
+Setup: copy of `new_LCP/L24_T24_b3.750/run1` (input, `.REMEZ`, `stored_conf.07000` as `save_conf`) in
+`runs/baseline_24c24/job_65414300/` (outside the repo). 24^4, N_f = 2+1 rooted staggered (am_l = 0.013399, 2 pseudofermions;
+am_s = 0.050296, 1 pf), 2 stout steps rho = 0.15, **TLSM** gauge action (binary prints "COMPILED WITH TREE-LEVEL SYMANZIK"),
+beta = 3.75, Omelyan 2MN, NmdSteps 14, GaugeSubSteps 5, tau = 1, residue_md 1e-7, residue_metro 1e-8, double-precision MD,
+mixed-precision CG, NRanks 4 along z (LOC 24^3x6), build `build_24c24_4r`, `mpirun -np 4`, PGI_ACC_BUFFERSIZE as in
+`new_LCP/sbatcher.sh`. Input changes only: Ntraj 8, ThermNtraj 0, MaxRunTimeS 540/480, Seed 12345, MeasCool 1/0.
+Production measurement settings (meas run): cooling 120 steps with Q every 10 steps every trajectory, gauge obs,
+conf saved every trajectory (191 MB, SaveConfInterval 1), no fermion measurements (MeasEvery 1e8).
+
+Start conf check: plaquette/rectangle of `stored_conf.07000` read by this build = 0.539556750039362210 / 0.300662970593871148,
+**bit-identical** to line 7000 of the production `gauge_obs1765291945`.
+
+| run | traj | MD s/traj | update s/traj | total s/traj | acc | <dH> | rms dH | <exp(-dH)> | <plaq> | CG-M iters/traj (MD) | CG ms/iter |
+|-----|------|-----------|---------------|--------------|-----|------|--------|------------|--------|----------------------|------------|
+| meas (production settings) | 8 | 37.71 ± 0.07 | 41.34 | **43.88 ± 0.20** | 8/8 | +0.012 | 0.053 | 0.989 | 0.53984 | 67624 (62452) | 0.557 |
+| no cooling/topology meas   | 8 | 37.31 ± 0.06 | 40.89 | **42.15 ± 0.23** | 8/8 | +0.012 | 0.053 | 0.989 | 0.53984 | 67624 (62452) | 0.551 |
+| production history (run1, last 500 traj, commit 027185d) | 500 | 37.49 ± 0.06 | 41.03 | 43.70 ± 0.30 | 0.968 | +0.0013 | 0.080 | 1.002 | 0.540036 ± 0.000013 (last 2000) | 67646 (62469) | — |
+
+- update = MD setup (stouting + first rational inversion, 1.8 s) + MD (37.3 s) + Metropolis (last inversion + action, 1.7 s);
+  total adds gauge measurements, conf save (≈1.3 s) and, in the meas run, cooling/topology (≈1.7 s/traj).
+- The two runs are **bit-identical trajectory by trajectory** (same seed; dH, plaquette, CG counts): cooling does not touch
+  the RNG or the conf. Timings and CG counts agree with the production history (same algorithm, commit 027185d vs 5cf95b5).
+- Per-trajectory values: `python3 tests/baseline/summarize_run.py <rundir>`.
+
+| traj | dH | plaquette | MD s | total s (meas) | CG-M tot / MD / FI / LI |
+|------|----|-----------|------|----------------|-------------------------|
+| 7001 | +0.0474 | 0.5394057545 | 37.69 | 44.34 | 67626 / 62463 / 2630 / 2533 |
+| 7002 | -0.0350 | 0.5396852835 | 37.71 | 43.79 | 67646 / 62479 / 2634 / 2533 |
+| 7003 | +0.0031 | 0.5396150135 | 37.58 | 43.68 | 67329 / 62163 / 2617 / 2549 |
+| 7004 | -0.0357 | 0.5398555640 | 37.76 | 43.85 | 67674 / 62509 / 2621 / 2544 |
+| 7005 | +0.0104 | 0.5398955159 | 37.75 | 43.84 | 67676 / 62514 / 2630 / 2532 |
+| 7006 | -0.0467 | 0.5401629693 | 37.72 | 43.83 | 67616 / 62437 / 2630 / 2549 |
+| 7007 | +0.1214 | 0.5399625243 | 37.81 | 43.91 | 67800 / 62616 / 2632 / 2552 |
+| 7008 | +0.0313 | 0.5401705461 | 37.70 | 43.80 | 67625 / 62436 / 2640 / 2549 |
