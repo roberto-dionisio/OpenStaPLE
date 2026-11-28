@@ -274,8 +274,8 @@ Physics identical: dH +0.0245/+0.0246, −0.0191/−0.0191, plaquette equal to 1
   D_oe. Saves the gauge D2H (0.3 s/traj on 1 GPU).
 - Both are now the defaults; `QudaResidualCheck` (default 1) keeps the recheck with OSP's operator.
 - **reliable_delta** sweep (1 GPU, single sloppy, per call incl. staging, tuned): light md 1e-7:
-  δ = 0.01: 1393 it, 0.424 s; 0.1: 1356 it, ~0.41 s; 0.3: 1313 it, 0.414 s. Light metro 1e-8: 2069 /
-  2023 / 1949 it, 0.594 / 0.591 / 0.582 s. Differences ≤ 3%, all residuals within tolerance → keep 0.1.
+  δ = 0.01: 1393 it, QUDA solve 0.391 s; 0.1: 1356 it, 0.386 s; 0.3: 1313 it, 0.381 s. Light metro 1e-8: 2069 /
+  2023 / 1949 it, solve 0.570 / 0.566 / 0.558 s. Differences ≤ 3%, all residuals within tolerance → keep 0.1.
   Half sloppy is not faster than single (≈ 1.6× the iterations).
 - Trajectories (3 per run, means of 2-3), stouting at -O1:
 
