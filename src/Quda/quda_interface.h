@@ -24,8 +24,13 @@ typedef struct osp_quda_solve_info_t {
 	int iter;
 	double secs;
 	double gflops;
-	double true_res[MAX_APPROX_ORDER];  // QUDA ||b - (M_pc + offset_i - offset_0... ) x_i|| / ||b||, OSP shift order
-	double iter_res[MAX_APPROX_ORDER];  // iterated residuals, OSP shift order
+	// OSP shift order. true_res = |chi - (M_OSP + b_i) X_i| / |chi| recomputed with OSP's own
+	// operator after the solve (osp_quda_multishift only; always valid). quda_true_res = what QUDA
+	// reports in true_res_offset: valid with sloppy double only; with mixed precision QUDA af7e150
+	// reads it out of bounds for the refined shifts i > 0 (docs/QUDA_NOTES.md, solver port notes).
+	double true_res[MAX_APPROX_ORDER];
+	double quda_true_res[MAX_APPROX_ORDER];
+	double iter_res[MAX_APPROX_ORDER];  // QUDA iterated residuals of the multishift CG
 	int gauge_reloads;                   // number of loadGaugeQuda calls since init
 	int gauge_skips;                     // number of skipped (unchanged) reloads since init
 } osp_quda_solve_info;
@@ -81,7 +86,8 @@ int osp_quda_even_parity(void);
 
 // Same contract as multishift_invert(): out[i] = (M_OSP[u] + RA_b[i])^-1 in, i < approx_order,
 // with valid fermion halos; adds the iterations to multishift_invert_iterations.
-// Returns INVERTER_SUCCESS / INVERTER_FAILURE (failure = some true residual > 1 or NaN, as OSP).
+// The residual of every shift is recomputed with OSP's operator (as multishift_invert does);
+// returns INVERTER_FAILURE if some |r|/|chi| > 1 or NaN (same acceptance as OSP), else SUCCESS.
 int osp_quda_multishift(const su3_soa * u, ferm_param * pars, const RationalApprox * approx,
 												vec3_soa * out, const vec3_soa * in, double res, int max_cg, int * cg_return);
 

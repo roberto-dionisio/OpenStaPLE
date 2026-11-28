@@ -26,6 +26,8 @@
 #include "../OpenAcc/struct_c_def.h"
 #include "../OpenAcc/inverter_full.h"            // INVERTER_SUCCESS / INVERTER_FAILURE
 #include "../OpenAcc/inverter_wrappers.h"        // multishift_invert_iterations
+#include "../OpenAcc/fermion_matrix.h"
+#include "../OpenAcc/fermionic_utilities.h"
 #ifdef MULTIDEVICE
 #include "../Mpi/communications.h"
 #endif
@@ -58,6 +60,7 @@ static int gauge_valid = 0;         // QUDA holds what gauge_h holds
 static QudaPrecision sloppy_prec = QUDA_DOUBLE_PRECISION;
 
 static d_complex * stage = NULL;    // spinor staging [OSPQ_NSLOTS][VolCB][3], host + device copy
+static vec3_soa * chk = NULL;       // [2] device work vectors for the residual check
 
 static QudaVerbosity osp_quda_verbosity(void)
 {
@@ -131,8 +134,14 @@ void osp_quda_init(int device)
 	}
 	memset(gauge_h, 0, OSPQ_GSIZE * sizeof(double));
 	memset(stage, 0, OSPQ_NSLOTS * OSPQ_VSIZE * sizeof(d_complex));
+	if(posix_memalign((void **) &chk, 128, 2 * sizeof(vec3_soa))){
+		printf("MPI%02d - osp_quda_init: host allocation failed\n", devinfo.myrank);
+		MPI_Abort(MPI_COMM_WORLD, 1);
+	}
+	memset(chk, 0, 2 * sizeof(vec3_soa));
 	#pragma acc enter data copyin(gauge_h[0:OSPQ_GSIZE])
 	#pragma acc enter data copyin(stage[0:OSPQ_NSLOTS*OSPQ_VSIZE])
+	#pragma acc enter data copyin(chk[0:2])
 	for(int mu = 0; mu < 4; mu++) gauge_ptr[mu] = (void *) (gauge_h + mu * OSPQ_GDIR);
 	gauge_valid = 0;
 
@@ -153,8 +162,10 @@ void osp_quda_finalize(void)
 	endQuda(); // quda.h:1051
 	#pragma acc exit data delete(gauge_h)
 	#pragma acc exit data delete(stage)
+	#pragma acc exit data delete(chk)
 	free(gauge_h); gauge_h = NULL;
 	free(stage); stage = NULL;
+	free(chk); chk = NULL;
 	quda_initialized = 0;
 	if(quda_mpi_initialized_here){
 		MPI_Finalize();
@@ -382,7 +393,8 @@ static int multishift_core(void ** hx, void * hb, double mass, int n, const doub
 	}
 	invertMultiShiftQuda(hx, hb, &ip); // quda.h:1271
 	for(int k = 0; k < n; k++){
-		osp_quda_last_solve.true_res[order[k]] = ip.true_res_offset[k];
+		osp_quda_last_solve.true_res[order[k]] = ip.true_res_offset[k]; // overwritten by osp_quda_multishift
+		osp_quda_last_solve.quda_true_res[order[k]] = ip.true_res_offset[k];
 		osp_quda_last_solve.iter_res[order[k]] = ip.iter_res_offset[k];
 	}
 	osp_quda_last_solve.nshifts = n;
@@ -464,12 +476,20 @@ int osp_quda_multishift(const su3_soa * u, ferm_param * pars, const RationalAppr
 	const int iter = multishift_core(hx, (void *) stage, pars->ferm_mass, n, approx->RA_b, order, res, max_cg);
 	gettimeofday(&t2, NULL);
 
+	for(int k = 0; k < n; k++) unpack_vec_dev(1 + k, &out[order[k]], 4.0); // X_i(OSP) = 4 x_k(QUDA)
+
+	// True residual of every shift with OSP's operator, as at the end of multishift_invert()
+	// (~2 dslash per shift, ~1% of the solve). QUDA's own true_res_offset is not usable with
+	// mixed precision (see quda_interface.h).
 	int check = 1;
-	for(int k = 0; k < n; k++){
-		const int i = order[k];
-		unpack_vec_dev(1 + k, &out[i], 4.0); // X_i(OSP) = 4 x_k(QUDA)
+	const double source_norm = l2norm2_global(in);
+	for(int i = 0; i < n; i++){
+		fermion_matrix_multiplication_shifted(u, &chk[0], &out[i], &chk[1], pars, approx->RA_b[i]);
+		combine_in1_minus_in2(in, &chk[0], &chk[1]);
+		const double r2 = l2norm2_global(&chk[1]) / source_norm;
+		osp_quda_last_solve.true_res[i] = sqrt(r2);
 		// same acceptance as multishift_invert(): only divergence is a failure
-		if(!(osp_quda_last_solve.true_res[i] <= 1.0)) check = 0;
+		if(!(r2 <= 1.0)) check = 0;
 	}
 	*cg_return = iter;
 	multishift_invert_iterations += iter;
@@ -482,7 +502,7 @@ int osp_quda_multishift(const su3_soa * u, ferm_param * pars, const RationalAppr
 		printf("QUDA multishift: %d shifts, target res %1.1e, CG count %d, solve %f s (%.1f Gflops), total with staging %f s\n",
 					 n, res, iter, dt_solve, osp_quda_last_solve.gflops / (osp_quda_last_solve.secs > 0 ? osp_quda_last_solve.secs : 1.0), dt_tot);
 		if(verbosity_lv > 2){
-			printf("QUDA true res/target:");
+			printf("QUDA multishift, true res/target (OSP operator):");
 			for(int i = 0; i < n; i++) printf("\t%1.1e", osp_quda_last_solve.true_res[i] / res);
 			printf("\n");
 		}

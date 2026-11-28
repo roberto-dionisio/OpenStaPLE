@@ -116,16 +116,67 @@ Run directories (`scripts/quda_solver/setup_runs.sh`, in `benchmark/runs/quda_so
 Charge 2/−1, MuOverPiT 0.3/0.15, bz = 3, ex = 1. Builds `quda_r1` (24^4), `quda_r2` (24^3×12/rank),
 `quda_r4` (24^3×6/rank), TLSM. Launch: `JOBID=<held job> scripts/quda_solver/run_test.sh <nr> <conf|rnd>`.
 
-## 6. Results
+## 6. Results (job 65416562, 2026-11-28, commit 6682697 + residual check, nvhpc 24.5 build)
 
-(pending)
+All six configurations PASS (`QUDA_SOLVER_TEST SUMMARY: 76/78 checks, 0 failed`), logs in
+`benchmark/runs/quda_solver/logs/*_65416562_12{4752,4905,4921,5015,5104,5132}.log`:
+
+| run | ranks | (a) layout | (b) D: QUDA vs 2 D_host / vs 2 D_OSP | (c) M: QUDA vs 4 M | (d) max_i res/target (host op) | (d) max_i \|Xq−Xo\|/\|Xo\| (double) |
+|---|---|---|---|---|---|---|
+| conf (24^4, Charge 0) | 1 | all bitwise | 2.7e-16 / 2.7e-16 | 3.4e-16 | ≤ 1.0 | 9.3e-08 (res 1e-7), 9e-09 (res 1e-8) |
+| conf | 2 | all bitwise (incl. halos) | 2.7e-16 | 3.4e-16 | ≤ 1.0 | 9.3e-08 |
+| conf | 4 | all bitwise (incl. halos) | 2.7e-16 | 3.3e-16 | ≤ 1.0 | 9.3e-08 |
+| rnd (Charge 2/−1, μ̃ 0.3/0.15, bz 3, ex 1) | 1 | all bitwise | 2.8e-16 | 3.6e-16 | ≤ 1.0 | 2.6e-07 |
+| rnd | 2 | all bitwise | 2.7e-16 | 3.5e-16 | ≤ 1.0 | 2.5e-07 |
+| rnd | 4 | all bitwise | 2.7e-16 | 3.5e-16 | ≤ 1.0 | 2.3e-07 |
+
+- The phase handling (KS, antiperiodic BC, U(1) with charge, imaginary μ), the factor 2 of the
+  dslash, the factor 4 of M and of the solutions, the parity and slab offset, and the
+  1/2/4-rank comms grid are all verified to round-off against an independent host reference.
+- Solutions in double, single and half sloppy precision satisfy the requested residual
+  (|χ − (M+b_i)X_i|/|χ| ≤ res for every shift, both with OSP's device operator and the host
+  reference); X_QUDA agrees with X_OSP to O(res).
+- **OSP's own Dirac operator built with nvhpc 24.5 is correct**: `acc_Doe`, `acc_Deo`,
+  `fermion_matrix_multiplication` agree with the host reference to 2e-16 on 1/2/4 ranks, and
+  OSP's `multishift_invert` converges to the same solutions. The nvhpc 24.5 miscompile is
+  elsewhere (gauge/staple kernels, cf. BUILD_LEONARDO §4); the 1-trajectory HMC run with the
+  stout-smeared conf aborted in the RA range check (power method found λ_max ≈ 6.7 > 5.5·0.95/1.05),
+  consistent with broken stout smearing in that build.
+- QUDA bug found (af7e150): with mixed precision, `true_res_offset[i]` returned for the refined
+  shifts i > 0 is read out of bounds (`solverParam.true_res[i]`, vector of size `num_src` = 1,
+  `lib/interface_quda.cpp` refinement loop) → garbage (0 or 1e+200). The solutions are fine.
+  The interface therefore recomputes every shift's residual with OSP's operator (as
+  `multishift_invert` does at its end, ~1% cost) and uses that for the failure check.
+
+Timings, 24^4, light (m = 0.0134, 11/13 shifts) and strange (9/10 shifts), time per multishift call
+including host staging and the residual check (QUDA) / including OSP's own final check (OSP),
+tuned (2nd/3rd call):
+
+| GPUs | case | OSP | QUDA double | QUDA single | QUDA half |
+|---|---|---|---|---|---|
+| 1 | light md 1e-7 (1250 it) | 0.746 s | 0.612 s | 0.437 s | 0.462 s |
+| 1 | light li 1e-8 (1450 it) | 0.876 s | 0.739 s | 0.610 s | 0.610 s |
+| 1 | strange md 1e-7 (340 it) | 0.206 s | 0.182 s | 0.152 s | 0.163 s |
+| 4 | light md 1e-7 | 0.409 s | 0.264 s | 0.218 s | 0.275 s |
+| 4 | light li 1e-8 | 0.466 s | 0.305 s | 0.305 s | 0.369 s |
+| 4 | strange md 1e-7 | 0.109 s | 0.076 s | 0.070 s | 0.087 s |
+
+Speed-up 1.2-1.9× (single sloppy best); mixed precision adds iterations (refinement of every
+shift in double: light li 1450 → 2030 single, 3080 half). Tuning of the mixed-precision
+parameters (refinement, reliable_delta, tol of the sloppy multishift) and device-resident data
+(step B) are the next steps (Phase 2.2).
 
 ## 7. Open problems
 
-- OSP built with nvhpc 24.5 gives wrong results (toolchain agent); the "vs OSP" columns are not
-  meaningful until that is fixed, the "vs host" columns are.
+- OSP built with nvhpc 24.5 gives wrong results in the gauge/smearing kernels (toolchain agent):
+  the full HMC comparison UseQuda 0 vs 1 (`runs/quda_solver/hmc_r{1,4}_q{0,1}`) waits for the fix.
+- `exit()` from OSP while QUDA is initialised (e.g. a critical inverter failure) ends in a
+  double-free abort in QUDA's static destructors (`__cxa_finalize`, no `endQuda` called);
+  harmless (the run is aborting anyway) but noisy.
+- Mixed precision: QUDA's `true_res_offset` unusable (see §6); our own check covers it.
 
 ## Job log
 
 | date (UTC) | job id | nodes | wall | purpose | result |
 |---|---|---|---|---|---|
+| 2026-11-28 12:30-12:52 | 65416562 | 1 (4 GPU) | 22:07 (cancelled when done) | quda_solver_test 24^4 conf/random-charged conf on 1/2/4 ranks (TLSM builds quda_r{1,2,4}); 1-traj HMC UseQuda 0/1 | first round: all layout/dslash/Mat checks pass, mixed-precision QUDA true_res bookkeeping bug found; after the fix all 6 runs PASS; HMC aborted in RA range check (nvhpc 24.5 smearing) |

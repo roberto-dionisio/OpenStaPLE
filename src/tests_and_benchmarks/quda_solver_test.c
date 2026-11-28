@@ -516,8 +516,8 @@ int main(int argc, char * argv[])
 				if(0 == devinfo.myrank)
 					printf("  -- QUDA sloppy %s: %d iterations, %.3f s per call (QUDA solve %.3f s), speed-up vs OSP %.2f\n",
 								 pname[sp], cg_q, dt_q, osp_quda_last_solve.secs, dt_osp / dt_q);
-				if(0 == devinfo.myrank) printf("     shift      b_i          trueres/res  OSPop/res   host/res    |Xq-Xo|/|Xo|\n");
-				double w_true = 0, w_osp = 0, w_host = 0, w_diff = 0;
+				if(0 == devinfo.myrank) printf("     shift      b_i          QUDAres/res  OSPop/res   host/res    |Xq-Xo|/|Xo|\n");
+				double w_true = 0, w_osp = 0, w_host = 0, w_diff = 0, w_chk = 0;
 				for(int i = 0; i < n; i++){
 					// residual with OSP's own operator
 					fermion_matrix_multiplication_shifted(conf_acc, kloc_s, &Xq[i], kloc_h, fp, ra->RA_b[i]);
@@ -525,7 +525,11 @@ int main(int argc, char * argv[])
 					const double r_osp = reldiff_slab(kloc_s, 1.0, chi, 1.0);
 					const double r_host = host_relres(chi, &Xq[i], conf_acc, fp->phases, fp->ferm_mass, ra->RA_b[i], h1, h2);
 					const double dx = reldiff_slab(&Xq[i], 1.0, &ferm_shiftmulti_acc[i], 1.0);
-					const double tr = osp_quda_last_solve.true_res[i];
+					const double tr = osp_quda_last_solve.quda_true_res[i];
+					// the interface's own check must agree with the test's OSP-operator residual
+					const double ir = osp_quda_last_solve.true_res[i];
+					const double dchk = fabs(ir - r_osp) / r_osp;
+					if(!(dchk <= w_chk)) w_chk = dchk;
 					if(0 == devinfo.myrank)
 						printf("     %3d  %12.5e  %10.3e  %10.3e  %10.3e  %10.3e\n", i, ra->RA_b[i], tr / res, r_osp / res, r_host / res, dx);
 					if(!(tr <= w_true)) w_true = tr;
@@ -534,8 +538,12 @@ int main(int argc, char * argv[])
 					if(!(dx <= w_diff)) w_diff = dx;
 				}
 				char lbl[200];
-				sprintf(lbl, "%s, sloppy %s: max_i QUDA true res / res", cases[ic].name, pname[sp]);
-				report(lbl, w_true / res, 1.0, "");
+				if(0 == sp){ // QUDA's true_res_offset is meaningful in double only (QUDA bug, see interface)
+					sprintf(lbl, "%s, sloppy %s: max_i QUDA true res / res", cases[ic].name, pname[sp]);
+					report(lbl, w_true / res, 1.0, "");
+				}
+				sprintf(lbl, "%s, sloppy %s: interface residual check vs test (rel)", cases[ic].name, pname[sp]);
+				report(lbl, w_chk, 1e-3, "");
 				sprintf(lbl, "%s, sloppy %s: max_i host-reference res / res", cases[ic].name, pname[sp]);
 				report(lbl, w_host / res, 2.0, "");
 				sprintf(lbl, "%s, sloppy %s: max_i OSP-operator res / res", cases[ic].name, pname[sp]);
