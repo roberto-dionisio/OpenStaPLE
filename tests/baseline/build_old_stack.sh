@@ -25,7 +25,7 @@ B=$REPO/build_$NAME
 mkdir -p $B; cd $B
 cat > geom_defines.txt <<GEOM
 ACTION_TYPE $ACT
-NREPLICAS 1
+NREPLICAS ${NREP:-1}
 
 LOC_N0 $N0
 LOC_N1 $N1
