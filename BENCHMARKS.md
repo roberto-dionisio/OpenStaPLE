@@ -19,6 +19,8 @@ Owner: validator. Every SLURM job of the project is logged here.
 | 2026-11-28 12:52 | 65417986 | 1×4 | 4:38 | dbg | same, retry | **PASSED**: NEW bit-identical to REF |
 | 2026-11-28 13:24 | 65420992 | 1×4 | 4:35 | dbg | regression REF quda-port 7ac0d1a vs NEW = 7ac0d1a + wip/toolchain head ac59350 (9cb5a65 stouting.c compute_loc_Lambda + ac59350 main.c MPI finalize order) | **PASSED**: bit-identical |
 | 2026-11-28 13:31 | 65421234 | 2×4 | 9:38 | dbg | QUDA solver validation (wip/quda-solver bcea833 + toolchain ac59350, nvhpc 24.5 + HPC-X): 24^4 8 traj, UseQuda 0/1 double/1 single on 4 GPU and 1 GPU, plain build | **PASS** (a,b,c), see below |
+| 2026-11-28 17:57 | 65436545 | 2×4 | 13:37 | dbg | production readiness, quda-port af337e8 new stack: 4 concurrent 1-GPU streams (UseQuda 0 / 1 double / 1 single), 24^3x32 1 vs 2 nodes (UseQuda 0 / 1 single), UCX transport, PT old vs new | streams and scaling done; PT runs aborted at start (restart needs `label_path.dat`, not copied) → re-run in 65437638 |
+| 2026-11-28 18:13 | 65437638 | 2×4 | (running) | dbg | wip/quda-solver 8a4167a (device spinors/gauge) validation 1/4 GPU + PT old vs new re-run | see below |
 
 ## Pre-existing data (not from this project's jobs)
 
@@ -351,3 +353,43 @@ Timings, 24^4, s/traj (mean of traj 2–8; traj 1 within 0.1 s of MD, +0.6–1.2
 (1.67×) comes from the new stack itself: HPC-X/UCX instead of OpenMPI 3.1.5 for the halo exchanges. Node throughput,
 24^4: 1 stream × 4 GPU single sloppy = 232 traj/node-h; 4 streams × 1 GPU single sloppy ≈ 430 traj/node-h (assuming no
 interference, as measured for the old stack) vs 82 for the production layout today.
+
+## Production readiness of the new stack (quda-port af337e8, nvhpc 24.5 + HPC-X 2.19, `--with-quda`; job 65436545)
+
+Builds from `git archive af337e8` in `runs/prod_ready/src` (`tests/baseline/build_new_stack.sh`, flags of
+`scripts/quda_solver/build.sh`). QUDA defaults of af337e8 (host staging). 24^4 runs: Phase-0 setup, no cooling,
+conf saved every trajectory.
+
+### Node throughput with 4 independent 1-GPU streams at the same time (24^4, seeds 1001-1004, 4 traj each)
+
+Binding checked per stream (`affinity.txt`): each `srun --exact --gres=gpu:1 -c8 --cpu-bind=cores` step got its own
+GPU (PCI 1D, 56, 8F, C8) and its own 8 cores (0-7, 8-15, 16-23, 24-31).
+
+| mode | total s/traj per stream (16 traj) | same, 1 stream alone (job 65421234) | traj / node-hour, 4 × 1 GPU | 1 stream × 4 GPUs: s/traj → traj/node-h | gain of 4 × 1 GPU |
+|------|-----------------------------------|--------------------------------------|-----------------------------|------------------------------------------|-------------------|
+| old stack (Phase 0, 0.6, with cooling) | 53.9 | 52.7 | 268 | 42.15 → 85 | 3.1× |
+| new, UseQuda 0 | 49.56 (max 51.3) | 49.37 | **291** | 25.20 → 143 | 2.0× |
+| new, UseQuda 1 double | 45.13 (max 46.9) | 44.42 | **319** | 18.47 → 195 | 1.6× |
+| new, UseQuda 1 single | 33.73 (max 37.1) | 33.31 | **427** | 15.51 → 232 | 1.8× |
+
+Concurrency costs ≤ 1.5% (one stream had one slower trajectory). All 48 trajectories accepted; ⟨e^{−ΔH}⟩ = 1.002
+over the 16 trajectories of each mode. Relative to today's production layout (old stack, 1 stream × 4 GPUs, 82–85
+traj/node-h) the best layout (4 × 1 GPU, QUDA single sloppy) gives **5.0–5.2× the trajectories per node-hour**.
+
+### Off-node scaling, 24^3×32 (finita_taglia setup, conf 51600, 3 traj; split along t)
+
+| layout | UseQuda 0: MD / total s/traj | UseQuda 1 single: MD / total | node-h per traj (q1 single) | old stack (0.5): total |
+|--------|------------------------------|------------------------------|-----------------------------|------------------------|
+| 1 node × 4 GPU (LOC 24^3×8) | 49.71 / 57.1 (55.7 w/o the first) | 28.17 / 35.2 (32.7) | 0.0098 | 92.25 |
+| 2 nodes × 8 GPU (LOC 24^3×4) | 47.87 / 53.6 | 27.96 / 33.2 | 0.0184 | 296.0 |
+
+Going off-node no longer hurts (old stack: 3.2× slower) but **does not help either** (speed-up 1.04× / 1.06× for 2×
+the GPUs): the code is latency bound at these local volumes (24^3×4), so for 24^3×32 one node per stream remains the
+right layout. Physics: all trajectories accepted, ΔH as expected (1 vs 2 nodes differ because the RNG is per rank).
+
+Transport evidence (8-GPU UseQuda 0 run with `OMPI_MCA_pml_base_verbose=10 UCX_PROTO_INFO=y`, files in
+`runs/prod_ready/job_65436545/c32_8gpu_q0/`): `select: component ucx selected` (pml ucx, not ob1/tcp); UCX 1.17.0 (HPC-X 2.19);
+inter-node messages from GPU memory (`inter-node cfg#4 … from cuda/GPU0`) go `eager short / eager zero-copy` on
+`rc_mlx5/mlx5_0:1` and rendezvous zero-copy (GPUDirect RDMA) striped `50% on rc_mlx5/mlx5_0:1 and 50% on rc_mlx5/mlx5_1:1`;
+intra-node GPU buffers use `cuda_ipc`, small host messages `sysv/memory`; **no `tcp` transport in any protocol table**.
+`ucx_info -d` on the node: rc_mlx5/dc_mlx5/ud_mlx5 on mlx5_0..3, cuda_ipc, cuda_copy, gdr_copy, knem, xpmem.
