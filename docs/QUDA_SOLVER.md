@@ -143,8 +143,8 @@ All six configurations PASS (`QUDA_SOLVER_TEST SUMMARY: 76/78 checks, 0 failed`)
   stout-smeared conf aborted in the RA range check (power method found λ_max ≈ 6.7 > 5.5·0.95/1.05),
   consistent with broken stout smearing in that build.
 - QUDA bug found (af7e150): with mixed precision, `true_res_offset[i]` returned for the refined
-  shifts i > 0 is read out of bounds (`solverParam.true_res[i]`, vector of size `num_src` = 1,
-  `lib/interface_quda.cpp` refinement loop) → garbage (0 or 1e+200). The solutions are fine.
+  shifts i > 0 is read out of bounds (`solverParam.true_res_offset[i] = solverParam.true_res[i]`,
+  `lib/interface_quda.cpp:3946`; `true_res` has size `num_src` = 1, `include/invert_quda.h:298`) → garbage (0 or 1e+200). The solutions are fine.
   The interface therefore recomputes every shift's residual with OSP's operator (as
   `multishift_invert` does at its end, ~1% cost) and uses that for the failure check.
 

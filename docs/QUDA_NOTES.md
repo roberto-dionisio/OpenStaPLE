@@ -599,3 +599,9 @@ Additional QUDA facts relied on by `src/Quda/` (develop `af7e150`); design in `d
    as `NEEDED`); `libstdc++` (gcc 12.2) comes through its RUNPATH. An nvc-linked OSP binary only
    needs `-L.. -lquda -Wl,-rpath,..`; on login nodes (no driver) the link needs
    `-Wl,--allow-shlib-undefined`. OpenACC (nvhpc 24.5) and QUDA share the device's primary context.
+9. **QUDA bug (af7e150)**: in the refinement loop of `invertMultiShiftQuda`,
+   `solverParam.true_res_offset[i] = solverParam.true_res[i]` (`lib/interface_quda.cpp:3946`) reads
+   `true_res` (size `num_src` = 1, `include/invert_quda.h:298`) out of bounds for i > 0. With mixed
+   precision every shift is refined, so the returned `true_res_offset[i>0]` is garbage (observed 0 and
+   1e+79..1e+260, job 65416562); the solutions themselves are correct. Fix would be `true_res[0]`.
+   The interface recomputes the residuals with OSP's operator instead.
