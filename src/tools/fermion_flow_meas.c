@@ -496,7 +496,7 @@ static void random_gauge_transform(su3_soa *u, long gseed, const ffm_site *point
 			const int in = snum_acc(dn[0], dn[1], dn[2], dn[3]);
 			single_su3 gx, gy, uu, t, r;
 			single_su3_from_su3_soa(&g[p], i, &gx);   rebuild3row(&gx);
-			single_su3_from_su3_soa(&g[!p], in, &gy); rebuild3row(&gy);
+			single_su3_from_su3_soa(&g[(1-p)], in, &gy); rebuild3row(&gy);
 			single_su3_from_su3_soa(&u[2*c+p], i, &uu); rebuild3row(&uu);
 			for(int a = 0; a < 3; a++) for(int b = 0; b < 3; b++){
 				t.comp[a][b] = 0.0;
