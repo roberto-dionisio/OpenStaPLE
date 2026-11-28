@@ -177,7 +177,7 @@ static inline void hex_staples_addto(single_su3 * const S,
 																		 const int i_xms, const int i_xpmums)
 {
 	single_su3 a, b, c, t;
-	const int np = !p;
+	const int np = (1-p);
 
 	hex_load_su3(&A[2*s+np], i_xpmu, &a);
 	hex_load_su3(&B[2*mu+np], i_xps, &b);
@@ -267,7 +267,7 @@ static inline void hex_side_addto(single_su3 * const OUT,
 																	const int i_ymmu, const int i_ymmups)
 {
 	single_su3 a, b, x, t;
-	const int np = !p;
+	const int np = (1-p);
 
 	hex_load_su3(&A[2*s+np], i_ypmu, &a);
 	hex_load_su3(&B[2*mu+np], i_yps, &b);
@@ -305,7 +305,7 @@ static inline void hex_center_addto(single_su3 * const OUT,
 																		const int i_yms, const int i_ymspmu)
 {
 	single_su3 a, x, c, t;
-	const int np = !p;
+	const int np = (1-p);
 
 	hex_load_su3(&A[2*s+p], i_ymspmu, &a);
 	single_gl3_from_su3_soa(&X[2*mu+np], i_yms, &x);
@@ -348,7 +348,7 @@ static void hex_level1_forward(__restrict const su3_soa * const U,
 							const int s = hex_perp(mu,k);
 							const int i_xps = nnp_openacc[idxh][s][p];
 							const int i_xms = nnm_openacc[idxh][s][p];
-							const int i_xpmums = nnm_openacc[i_xpmu][s][!p];
+							const int i_xpmums = nnm_openacc[i_xpmu][s][(1-p)];
 							single_su3 S;
 							set_to_zero_single_su3(&S);
 							hex_staples_addto(&S, U, U, mu, s, p, idxh, i_xpmu, i_xps, i_xms, i_xpmums);
@@ -391,7 +391,7 @@ static void hex_level2_forward(__restrict const su3_soa * const U,
 								const int eta = 6 - mu - nu - s;
 								const int i_xps = nnp_openacc[idxh][s][p];
 								const int i_xms = nnm_openacc[idxh][s][p];
-								const int i_xpmums = nnm_openacc[i_xpmu][s][!p];
+								const int i_xpmums = nnm_openacc[i_xpmu][s][(1-p)];
 								// Vbar_{s;mu nu}(x) Vbar_{mu;nu s}(x+s) Vbar_{s;mu nu}(x+mu)^dag
 								hex_staples_addto(&S, &W1[8*hex_kidx(s,eta)], &W1[8*hex_kidx(mu,eta)],
 																	mu, s, p, idxh, i_xpmu, i_xps, i_xms, i_xpmums);
@@ -431,7 +431,7 @@ static void hex_level3_forward(__restrict const su3_soa * const U,
 							const int nu = hex_perp(mu,k);
 							const int i_xpnu = nnp_openacc[idxh][nu][p];
 							const int i_xmnu = nnm_openacc[idxh][nu][p];
-							const int i_xpmumnu = nnm_openacc[i_xpmu][nu][!p];
+							const int i_xpmumnu = nnm_openacc[i_xpmu][nu][(1-p)];
 							// Vtil_{nu;mu}(x) Vtil_{mu;nu}(x+nu) Vtil_{nu;mu}(x+mu)^dag
 							hex_staples_addto(&S, &W2[8*hex_kidx(nu,mu)], &W2[8*k],
 																mu, nu, p, idxh, i_xpmu, i_xpnu, i_xmnu, i_xpmumnu);
@@ -473,7 +473,7 @@ static void hex_level1_backward_links(const int k,
 						const int i_xpmu = nnp_openacc[idxh][mu][p];
 						const int i_xps = nnp_openacc[idxh][s][p];
 						const int i_xms = nnm_openacc[idxh][s][p];
-						const int i_xpmums = nnm_openacc[i_xpmu][s][!p];
+						const int i_xpmums = nnm_openacc[i_xpmu][s][(1-p)];
 						single_su3 S;
 						set_to_zero_single_su3(&S);
 						hex_staples_addto(&S, U, U, mu, s, p, idxh, i_xpmu, i_xps, i_xms, i_xpmums);
@@ -516,7 +516,7 @@ static void hex_level2_backward_links(const int k,
 							const int eta = 6 - mu - nu - s;
 							const int i_xps = nnp_openacc[idxh][s][p];
 							const int i_xms = nnm_openacc[idxh][s][p];
-							const int i_xpmums = nnm_openacc[i_xpmu][s][!p];
+							const int i_xpmums = nnm_openacc[i_xpmu][s][(1-p)];
 							hex_staples_addto(&S, &W1[8*hex_kidx(s,eta)], &W1[8*hex_kidx(mu,eta)],
 																mu, s, p, idxh, i_xpmu, i_xps, i_xms, i_xpmums);
 						}
@@ -556,7 +556,7 @@ static void hex_level3_backward_links(__restrict const su3_soa * const U,
 							const int nu = hex_perp(mu,k);
 							const int i_xpnu = nnp_openacc[idxh][nu][p];
 							const int i_xmnu = nnm_openacc[idxh][nu][p];
-							const int i_xpmumnu = nnm_openacc[i_xpmu][nu][!p];
+							const int i_xpmumnu = nnm_openacc[i_xpmu][nu][(1-p)];
 							hex_staples_addto(&S, &W2[8*hex_kidx(nu,mu)], &W2[8*k],
 																mu, nu, p, idxh, i_xpmu, i_xpnu, i_xmnu, i_xpmumnu);
 						}
@@ -598,7 +598,7 @@ static void hex_level3_gather(__restrict const su3_soa * const W2,  // [24]
 							const int i_ypal = nnp_openacc[idxh][al][p];
 							const int i_ypbe = nnp_openacc[idxh][be][p];
 							const int i_ymbe = nnm_openacc[idxh][be][p];
-							const int i_ymbepal = nnp_openacc[i_ymbe][al][!p];
+							const int i_ymbepal = nnp_openacc[i_ymbe][al][(1-p)];
 							single_su3 OUT;
 							set_to_zero_single_su3(&OUT);
 							// middle link of the staples of V_al along be
@@ -647,7 +647,7 @@ static void hex_level2_gather(__restrict const su3_soa * const W1,  // [24]
 								// m plays the role of the staple direction
 								const int i_ypm = nnp_openacc[idxh][m][p];
 								const int i_ymm = nnm_openacc[idxh][m][p];
-								const int i_ymmpal = nnp_openacc[i_ymm][al][!p];
+								const int i_ymmpal = nnp_openacc[i_ymm][al][(1-p)];
 								// middle link of the staples of Vtil_{al;n} along m
 								hex_center_addto(&OUT, &W1[8*hex_kidx(m,et)], &X2[8*hex_kidx(al,n)], al, m, p,
 																 idxh, i_ypal, i_ypm, i_ymm, i_ymmpal);
@@ -689,7 +689,7 @@ static void hex_level1_gather(__restrict const su3_soa * const U,   // [8]
 							const int m = hex_perp(al,k);
 							const int i_ypm = nnp_openacc[idxh][m][p];
 							const int i_ymm = nnm_openacc[idxh][m][p];
-							const int i_ymmpal = nnp_openacc[i_ymm][al][!p];
+							const int i_ymmpal = nnp_openacc[i_ymm][al][(1-p)];
 							// middle link of the staples of Vbar_al along m
 							hex_center_addto(&OUT, U, &X1[8*hex_kidx(al,m)], al, m, p,
 															 idxh, i_ypal, i_ypm, i_ymm, i_ymmpal);
