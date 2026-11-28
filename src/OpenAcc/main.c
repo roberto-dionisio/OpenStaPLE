@@ -1270,14 +1270,16 @@ void cleanup(){
 
   free_all_allocations();
 
+  // MPI must be finalized while the CUDA context still exists: with a CUDA-aware
+  // UCX MPI (HPC-X) MPI_Finalize releases cuda_ipc resources and segfaults otherwise.
+#ifdef MULTIDEVICE
+  shutdown_multidev();
+#endif
+
 #ifndef __GNUC__
   // OpenAcc context closing
   acc_device_t my_device_type = MY_DEVICE_TYPE;
   shutdown_acc_device(my_device_type);
-#endif
-
-#ifdef MULTIDEVICE
-  shutdown_multidev();
 #endif
     
   if(0==devinfo.myrank_world){printf("The End\n");}
