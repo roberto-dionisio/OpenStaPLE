@@ -28,6 +28,14 @@ Lead-owned handoff file. Newest session on top.
 - **Old stack scales badly off-node**: 4HEX 24^3x48, 1 GPU 45.4 s/traj MD, 2 GPU 26.7 s,
   8 GPU (2 nodes) 74.6 s (efficiency 8%). New stack (wrong results) 8 GPU 11.8 s.
 
+### PAUSED by the user at 2026-11-28 ~20:05 UTC — how to resume
+1. `squeue --me`; `git log --oneline -5 quda-port wip/quda-solver`; read BENCHMARKS.md tail.
+2. Validator: job 65437638 (validation of wip/quda-solver `8a4167a` device staging + PT old vs new stack) may
+   have finished: analyse `runs/` output, record it; on PASS the lead merges `8a4167a` into quda-port.
+3. Solver: Phase 3a (gauge MD on QUDA, `src/Quda/quda_gauge.*`, `quda_shim.cpp`, switch `QudaGaugeMD`)
+   is WIP on wip/quda-solver; see TODO(next-session) in docs/QUDA_SOLVER.md. Then 3b recon-13.
+4. Not started: Phase 4 (4D decomposition / runtime geometry), Phase 5 cleanup, Phase 6 ensembles.
+
 ### Task list
 | # | Task | Owner | Status |
 |---|------|-------|--------|
