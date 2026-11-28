@@ -41,7 +41,9 @@ Lead-owned handoff file. Newest session on top.
 | A.1 | ARCHITECTURE.md | architect | done (9c66c12, ff95536, 8ca147a) |
 | A.2 | QUDA_NOTES.md incl. Phase 2 proposal §9 | architect | done (ca26c19, ff95536, 8ca147a) |
 | 2.1 | QUDA multishift behind `UseQuda` switch (host staging), `quda_solver_test`, `quda_ref_check` | solver | **DONE & MERGED** (`af337e8`, from wip/quda-solver `bcea833`); validator job 65421234: UseQuda 1 vs 0 dH <= 4.4e-5 (DP sloppy) / 1.4e-4 (SP sloppy), plaq <= 8e-11, <exp(-dH)> unchanged; --with-quda + UseQuda 0 text-identical. QUDA bug noted: true_res_offset OOB read after refinement (residuals rechecked with OSP operator) |
-| 2.2 | Speed: whole-traj profile with UseQuda 1; device-pointer spinors / gauge (no host staging); mixed precision for MD solves; assess recon-12/8 for neutral flavours via the ε-transform; safe exit with QUDA | solver | started 13:25 UTC |
+| 2.2 | Speed: device-pointer spinors + gauge (QudaDeviceSpinors/QudaDeviceGauge, default 1), single sloppy, QudaResidualCheck knob, atexit endQuda | solver | **done on wip/quda-solver `8a4167a`** (pushed): 24^4 1 GPU 30.96 s/traj, 4 GPU 14.81 (vs old stack 52.65 / 42.15); 4x1-GPU streams ≈465 traj/node-h; half never faster; reliable_delta 0.1. Recon 12/8 not available for naive staggered (only 18/13/9): recon-13 would save ~12% (1 GPU) for neutral flavours via ε-transform -> approved as 3b. **Validator to validate 8a4167a, then merge** |
+| 3a | Gauge MD (gauge force + mom/link updates) via QUDA computeGaugeForceQuda/updateGaugeFieldQuda with device residency; behind `QudaGaugeMD` switch; ≈5 s of 31 s/traj on 1 GPU | solver | started 18:10 UTC |
+| 3b | Recon-13 for neutral flavours (ε-transform, physical dim order) | solver | after 3a |
 | 3.x | Forces/MD: outer product + stout/HEX chain rule stay custom (QUDA has no smearing-force backprop); gauge force via computeGaugeForceQuda needs a separate resident field (only one gaugePrecise) | — | design after 2.1 |
 
 ### Speed so far, 24^4 production setup (s/traj; QUDA_SOLVER.md §8, BENCHMARKS.md)
@@ -51,6 +53,7 @@ Lead-owned handoff file. Newest session on top.
 | nvhpc 24.5 + HPC-X, OpenACC solver (toolchain fixes) | 49.5 | 25.4 |
 | + QUDA multishift, double sloppy, host staging (merged af337e8) | 44.4 | 18.5 |
 | + QUDA multishift, single sloppy | 33.3 | 15.5 |
+| + device staging (wip/quda-solver 8a4167a, not yet validated) | 30.96 | 14.81 |
 QUDA path: solver still 74% of the trajectory; next levers: mixed-precision MD solves, device
 staging (~5%), gauge MD (11% on 1 GPU, Phase 3).
 
