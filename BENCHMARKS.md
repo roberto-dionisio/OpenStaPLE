@@ -6,7 +6,11 @@ Owner: validator. Every SLURM job of the project is logged here.
 
 | date (UTC) | job id | nodes×GPUs | wall | QOS | purpose | result |
 |------------|--------|-----------|------|-----|---------|--------|
-| 2026-11-28 11:37 | 65414300 | 1×4 | (running) | dbg | P0: hex_smearing_test; 24^4 baseline 4 GPU (meas / no meas / nsys) | hex test PASSED; see Phase 0 |
+| 2026-11-28 11:37 | 65414300 | 1×4 | 14:37 | dbg | P0: hex_smearing_test; 24^4 baseline 4 GPU (meas / no meas / nsys 2020.3) | hex test PASSED; 43.9 / 42.2 s/traj; SDK nsys 2020.3 recorded no CUDA data |
+| 2026-11-28 11:52 | 65414476 | 1×4 | 0:03 | dbg | P0 regression suite (REF master vs NEW) | FAILED: tools/test inputs lack the now-mandatory TopoMeasuresSettings group (wrapper fixed) |
+| 2026-11-28 11:53 | 65414899 | 1×4 | 0:42 | dbg | P0 regression suite, retry | FAILED: seed conf not saved (needs SaveAllAtEnd 1; wrapper fixed) |
+| 2026-11-28 11:54 | 65414960 | 1×4 | 4:23 | dbg | P0 regression suite REF master 7aef349 vs NEW (8^4, 1r/2r) | PASSED (NEW == REF bit-for-bit); 2 pre-existing tool bugs, see 0.2b |
+| 2026-11-28 12:02 | 65415171 | 2×4 | (running) | dbg | P0 scaling 24^4 1/2 GPU, 24^3x32 4/8 GPU; PGI_ACC_TIME + nsys 2023.2 profiles | see 0.4, 0.5 |
 
 ## Pre-existing data (not from this project's jobs)
 
@@ -61,6 +65,34 @@ eval_ratapprox. **No compile errors**; the only warnings are the usual `restrict
 | HEX (0.45,0.4,0.3), extrapolated | 4.31e-12 | 7.84e-11 |
 | verdict | **PASSED: 0 failure(s)** | PASSED |
 
+
+### 0.2b Regression suite: master (7aef349, pre-import) vs quda-port HEAD, old stack (job 65414960)
+
+`tools/test/regression.test.sh` cannot be used as is: it is interactive (`read`), does `git checkout -f` in the
+working tree (forbidden in the shared tree), the input templates lack the now-mandatory `TopoMeasuresSettings`
+group (parsing aborts), nothing creates the `conf_norndtest` it needs, and its `main` final check compares the V1
+files with themselves. Wrapper in `tests/regression/`: `build_regression.sh` (REF = `git archive master` export,
+no checkout; REF and NEW built with identical flags), `job_regression.sh` (inputs generated from the same templates as
+`prepare_tbps.sh`: 3 flavours with imaginary mu and background fields, 2 stout steps, TLSM, 8^4; seed conf from 3 HMC
+trajectories; shared no-random files), `compare_regression.py <jobdir>`.
+
+| test | REF vs NEW, 1 rank | REF vs NEW, 2 ranks | 1 rank vs 2 ranks (NEW) |
+|------|--------------------|---------------------|-------------------------|
+| main dp (1 traj, DoNoRandomTest): GAS..FAF, plaq, rect, Polyakov, dH | **bit-identical** (dH 1.461268065788317) | **bit-identical** | rel 6e-10 (actions), 4e-10 (plaq/rect): limited by CG stopping (residue_md 1e-4, mixed prec.) |
+| main sp MD | **bit-identical** (dH 1.435774165496696) | **bit-identical** | rel 4e-9 / 5e-9 |
+| dirac (deo_doe_test, 1000 Deo/Doe/M^dag M), dp | max\|d\| 2e-16 (REF generated the vector, NEW read its %.18f text copy) | not run: pre-existing bug | — |
+| dirac, sp | bit-identical | not run: pre-existing bug | — |
+| inv (inverter_multishift_test, 15 shifts), dp / sp | bit-identical | bit-identical | rel 4e-13 / identical |
+| mainrev (DoRevTest 1), dp / sp | not run: pre-existing bug (both) | — | — |
+
+Verdict: **the imports do not change the stout RHMC path, the Dirac operator or the multishift solver** (bit-identical
+to master on 1 and 2 ranks). Pre-existing bugs found (identical in master, not regressions; not fixed, for the owners):
+1. `deo_doe_test` with NRANKS_D3>1 dies with SIGFPE at start: `devinfo.myrank % devinfo.proc_per_node` is evaluated
+   (src/tests_and_benchmarks/deo_doe_test.c, `select_init_acc_device(...)` before `set_global_vars_and_fermions_from_input_file`)
+   while proc_per_node is still 0.
+2. Reversibility test (`DoRevTest 1`) aborts: `FATAL ERROR: data in update device clause was not found on device 1:
+   name=conf_acc_bkp` at src/OpenAcc/update_versatile.c:403 (`#pragma acc update device(conf_acc_bkp[0:8])`,
+   conf_acc_bkp not present on the device). So no working MD reversibility test exists today; Phase 3 needs one.
 
 ### 0.3 Reference production setup, 24^4, 1 node / 4 GPUs (job 65414300)
 

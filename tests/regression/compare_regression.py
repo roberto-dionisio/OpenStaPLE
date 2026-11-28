@@ -8,6 +8,7 @@ import glob, os, re, sys
 
 J = sys.argv[1]
 fails = []
+known = []   # tests that fail identically in REF: pre-existing problems, not regressions of NEW
 
 
 def last_file(d, pat):
@@ -37,8 +38,12 @@ def vecdiff(a, b):
     return num / den, max(abs(x - y) for x, y in zip(a, b))
 
 
-def check(label, a, b, tol):
+def check(label, a, b, tol, ref_missing=False):
     rel, mx = vecdiff(a, b)
+    if rel is None and ref_missing:
+        print(f"  {label:44s} not produced, fails in REF too (pre-existing)")
+        known.append(label)
+        return
     if rel is None:
         print(f"  {label:44s} MISSING/size mismatch ({len(a)} vs {len(b)})")
         fails.append(label)
@@ -52,7 +57,7 @@ def check(label, a, b, tol):
 def main_obs(d, m):
     """dH (from stdout), gauge obs line and md_diagnostics action terms of a main run"""
     t = open(os.path.join(d, "out.txt"), errors="ignore").read() if os.path.exists(os.path.join(d, "out.txt")) else ""
-    dh = [float(x) for x in re.findall(r"MPI00 - iterazione \d+:\s+DELTA_ACTION = ([-0-9.e+]+)", t)]
+    dh = [float(x.rstrip(".")) for x in re.findall(r"MPI00 - iterazione \d+:\s+DELTA_ACTION = ([-0-9.e+]+)", t)]
     g = last_file(d, f"test.{m}.gauge.dat*")
     gauge = numbers(g)[1:] if g else []        # drop conf id
     md = last_file(d, f"test.{m}.md_diagnostics.dat*")
@@ -60,7 +65,7 @@ def main_obs(d, m):
     if md:
         for line in open(md):
             if line.startswith("GAS"):
-                act += [float(x) for x in re.findall(r"[-0-9.]+e?[-+0-9]*", line.split("D")[0]) if re.match(r"^-?[0-9]", x)]
+                act += [float(x) for x in re.findall(r"\b(?:GAS|GAF|MAS|MAF|FAS|FAF)\s+([-+0-9.eE]+)", line)]
     return dh, gauge, act
 
 
@@ -74,9 +79,13 @@ for m in ("dp", "sp"):
     for g in ("1r", "2r"):
         check(f"main {m} REF vs NEW {g}: actions (GAS..FAF)", obs["ref", g][2], obs["new", g][2], tol)
         check(f"main {m} REF vs NEW {g}: gauge obs", obs["ref", g][1], obs["new", g][1], tol)
+    # 1r vs 2r: different summation order changes where the CG (residue_md 1e-4, mixed precision) stops, so the
+    # agreement is limited by the solver tolerances (residue_metro 1e-8 for the actions), not by round-off.
+    # The Polyakov loop is not computed when the time direction is split (ReP = ImP = 0 printed): compare acc/plaq/rect.
+    tol12 = 1e-8 if m == "dp" else 1e-5
     for v in ("ref", "new"):
-        check(f"main {m} 1r vs 2r {v}: actions", obs[v, "1r"][2], obs[v, "2r"][2], tol)
-        check(f"main {m} 1r vs 2r {v}: gauge obs", obs[v, "1r"][1], obs[v, "2r"][1], tol)
+        check(f"main {m} 1r vs 2r {v}: actions", obs[v, "1r"][2], obs[v, "2r"][2], tol12)
+        check(f"main {m} 1r vs 2r {v}: acc/plaq/rect", obs[v, "1r"][1][:3], obs[v, "2r"][1][:3], tol12)
     for g in ("1r", "2r"):
         a, b = obs["ref", g][0], obs["new", g][0]
         if a and b:
@@ -90,7 +99,13 @@ for m in ("dp", "sp"):
         r = re.findall(r"Reversibility test: Conf_error: ([-0-9.e+]+) , momenta_error ([-0-9.e+]+)", t)
         print(f"  {m} {v}: {('conf_error %s  momenta_error %s' % r[-1]) if r else 'NO RESULT'}")
         if not r:
-            fails.append(f"rev {m} {v}")
+            fe = re.findall(r"FATAL ERROR.*", open(os.path.join(J, f"rev_{m}_{v}", "err.txt"), errors="ignore").read()) \
+                if os.path.exists(os.path.join(J, f"rev_{m}_{v}", "err.txt")) else []
+            if fe:
+                print(f"      {fe[0][:110]}")
+            refr = re.findall(r"Reversibility test: Conf_error", open(os.path.join(J, f"rev_{m}_ref", "out.txt"), errors="ignore").read()) \
+                if os.path.exists(os.path.join(J, f"rev_{m}_ref", "out.txt")) else []
+            (known if not refr else fails).append(f"rev {m} {v}")
 
 for x, files in (("dd", ["test_fermion_result_doe2", "test_fermion_result_deo2", "test_fermion_result_fulldirac2",
                          "sp_test_fermion_result_doe2", "sp_test_fermion_result_deo2", "sp_test_fermion_result_fulldirac2"]),
@@ -103,10 +118,13 @@ for x, files in (("dd", ["test_fermion_result_doe2", "test_fermion_result_deo2",
             fails.append("inv files")
     for f in files:
         tol = 1e-5 if f.startswith("sp_") else 1e-12
+        tol12 = tol if x == "dd" else max(tol, 1e-7)   # inverter: 1r vs 2r limited by the solver residue (1e-8)
         A = {(v, g): numbers(os.path.join(J, f"{x}_{v}_{g}", f)) if os.path.exists(os.path.join(J, f"{x}_{v}_{g}", f)) else []
              for v in ("ref", "new") for g in ("1r", "2r")}
         for g in ("1r", "2r"):
-            check(f"{f} REF vs NEW {g}", A["ref", g], A["new", g], tol)
-        check(f"{f} 1r vs 2r new", A["new", "1r"], A["new", "2r"], tol)
+            check(f"{f} REF vs NEW {g}", A["ref", g], A["new", g], tol, ref_missing=not A["ref", g])
+        check(f"{f} 1r vs 2r new", A["new", "1r"], A["new", "2r"], tol12, ref_missing=not A["ref", "2r"])
 
-print(f"\nRESULT: {'PASSED' if not fails else 'FAILED: ' + ', '.join(fails)}")
+if known:
+    print(f"\npre-existing failures (identical in REF, not regressions): {', '.join(known)}")
+print(f"\nRESULT: {'PASSED' if not fails else 'FAILED: ' + ', '.join(fails)}" + (" (see pre-existing failures above)" if known else ""))

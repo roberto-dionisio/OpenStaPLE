@@ -42,6 +42,8 @@ mkset () { # mode(dp|sp) nranks revtest  -> test input on stdout (same substitut
 	cat $T/fermion_parameters.set
 	sed "s/SEDNRANKS/$2/;s/SEDNX/8/;s/SEDNY/8/;s/SEDNZ/8/;s/SEDNODEDIM/4/;s/SEDNT/8/;s/DPSP/$1/;s/SINGLEPRECISIONMD/$spmd/;s/SEDREVTEST/$3/" \
 		$T/test.pg.DPSP.set.proto
+	# the templates predate the mandatory TopoMeasuresSettings group (input parsing aborts without it)
+	printf '\nTopoMeasuresSettings\nMeasCool 0\nMeasStout 0\n'
 }
 run () { # dir build(ref_1r..) exe gpus   (input file 'input' and data already in dir)
 	local d=$1 b=$2 exe=$3 gpus=$4
@@ -59,7 +61,7 @@ prep () { # dir mode nranks revt
 
 echo "== seed conf: 3 HMC trajectories from a cold (EpsGen) start, NEW 1r"
 prep $JR/seed dp 1 0
-sed -i "s/^DoNoRandomTest .*/DoNoRandomTest 0/;s/^Ntraj .*/Ntraj 3/;s/^SaveConfInterval .*/SaveConfInterval 1/" $JR/seed/input
+sed -i "s/^DoNoRandomTest .*/DoNoRandomTest 0/;s/^Ntraj .*/Ntraj 3/;s/^SaveConfInterval .*/SaveConfInterval 1/;s/^SaveAllAtEnd .*/SaveAllAtEnd 1/;s/^MDDbgPrintMaxCount .*/MDDbgPrintMaxCount 0/" $JR/seed/input   # conf is saved only with SaveAllAtEnd 1
 run $JR/seed new_1r main 0
 cp $JR/seed/test.dp.gaugeconf_save $C/conf_norndtest || { echo "no seed conf, abort"; exit 1; }
 cp $JR/seed/*.REMEZ $C/
