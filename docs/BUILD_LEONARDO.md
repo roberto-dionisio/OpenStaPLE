@@ -147,6 +147,9 @@ Same build flags as `build/script_compile_Open_StaPLE_leo_nvhpc24.sh` (`-acc=noa
 |---|---|---|---|---|---|---|---|
 | old stack (0.3, job 65414300) | 37.31 | 40.89 | 42.15 | 0.551 | +0.0120 | 0.539844 | 67624 |
 | nvhpc 24.5 + HPC-X 2.19, wip/toolchain | **22.11** | **24.20** | **25.42** | **0.315** | +0.0120 | 0.539844 | 67624 |
+| same, production meas (cooling 120 + Q every 10), old: 43.88 | 22.13 | 24.22 | 26.58 | 0.316 | +0.0120 | 0.539844 | 67624 |
+
+Meas run: TopoCool (Q along 120 cooling steps, 8 confs, 104 rows) agrees with the old stack to 5e-8 absolute.
 
 => 1.66x faster per trajectory on one node with the modern stack, same physics.
 
@@ -157,4 +160,4 @@ Same build flags as `build/script_compile_Open_StaPLE_leo_nvhpc24.sh` (`-acc=noa
 | 2026-11-28 11:33-12:02 | 65414135 | 1 | 29:03 | QUDA build (148 s) + install; QUDA staggered tests 1 & 4 GPU (overlap steps); OpenStaPLE toolchain reproducer + diagnostics (overlap steps) | build OK, all QUDA tests pass; nv24.5 OpenStaPLE failure reproduced |
 | 2026-11-28 12:10-12:39 | 65414935 | 1 | 29:02 | OpenStaPLE nvhpc 24.5/25.11 miscompile bisection (diag program, per-file -O1 relinks) | root cause #1 found + fixed (6e7c3a6), #2 localised to stouting.c |
 | 2026-11-28 12:43-13:09 | 65416973 | 1 | 25:24 | bisection of #2 (flag/source variants, compute_lambda/compute_sigma dumps) | root cause #2 found + fixed (9cb5a65); hex test PASSED |
-| 2026-11-28 13:09-     | 65420041 | 1 | <=30 | nv24.5 validation: hex test, deo_doe/inverter 8^4, 24^4 RHMC 4 GPU (nomeas, meas) | all agree with old stack; 25.4 vs 42.2 s/traj |
+| 2026-11-28 13:09-13:23 | 65420041 | 1 | ~14 | nv24.5 validation: hex test, deo_doe/inverter 8^4, 24^4 RHMC 4 GPU (nomeas, meas) | all agree with old stack; 25.4 vs 42.2 s/traj |
