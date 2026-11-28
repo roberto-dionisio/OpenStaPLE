@@ -20,7 +20,7 @@ Owner: validator. Every SLURM job of the project is logged here.
 | 2026-11-28 13:24 | 65420992 | 1×4 | 4:35 | dbg | regression REF quda-port 7ac0d1a vs NEW = 7ac0d1a + wip/toolchain head ac59350 (9cb5a65 stouting.c compute_loc_Lambda + ac59350 main.c MPI finalize order) | **PASSED**: bit-identical |
 | 2026-11-28 13:31 | 65421234 | 2×4 | 9:38 | dbg | QUDA solver validation (wip/quda-solver bcea833 + toolchain ac59350, nvhpc 24.5 + HPC-X): 24^4 8 traj, UseQuda 0/1 double/1 single on 4 GPU and 1 GPU, plain build | **PASS** (a,b,c), see below |
 | 2026-11-28 17:57 | 65436545 | 2×4 | 13:37 | dbg | production readiness, quda-port af337e8 new stack: 4 concurrent 1-GPU streams (UseQuda 0 / 1 double / 1 single), 24^3x32 1 vs 2 nodes (UseQuda 0 / 1 single), UCX transport, PT old vs new | streams and scaling done; PT runs aborted at start (restart needs `label_path.dat`, not copied) → re-run in 65437638 |
-| 2026-11-28 18:13 | 65437638 | 2×4 | (running) | dbg | wip/quda-solver 8a4167a (device spinors/gauge) validation 1/4 GPU + PT old vs new re-run | see below |
+| 2026-11-28 18:12 | 65437638 | 2×4 | 12:31 | dbg | wip/quda-solver 8a4167a (device spinors/gauge) validation 1/4 GPU + PT old vs new re-run | **PASS** both, see below |
 
 ## Pre-existing data (not from this project's jobs)
 
@@ -393,3 +393,39 @@ inter-node messages from GPU memory (`inter-node cfg#4 … from cuda/GPU0`) go `
 `rc_mlx5/mlx5_0:1` and rendezvous zero-copy (GPUDirect RDMA) striped `50% on rc_mlx5/mlx5_0:1 and 50% on rc_mlx5/mlx5_1:1`;
 intra-node GPU buffers use `cuda_ipc`, small host messages `sysv/memory`; **no `tcp` transport in any protocol table**.
 `ucx_info -d` on the node: rc_mlx5/dc_mlx5/ud_mlx5 on mlx5_0..3, cuda_ipc, cuda_copy, gdr_copy, knem, xpmem.
+
+### Parallel tempering, old stack vs new stack (job 65437638)
+
+Builds of af337e8: `opt4`/`opt2x2` (nvhpc 20.9) and `npt4`/`npt2x2` (nvhpc 24.5 + HPC-X), TLSM 12^4. Restart from
+`pt_scaling/test_fisher/{a1,b1}` (confs + `label_path.dat` copied), 6 trajectories, ThermNtraj 0, same seed,
+`OPENSTAPLE_DSDC_EVERY=1`, cr_values 1/0.9/0.8/0.7 (a: 4 replicas × 1 rank) and 1/0.8 (b: 2 replicas × 2 ranks):
+
+| file | a: 4 rep × 1 rank, max rel diff old vs new | b: 2 rep × 2 ranks |
+|------|--------------------------------------------|--------------------|
+| swap_acc.dat (swap decisions) | identical (pair 3: 2/6 accepted in both) | identical (0/6) |
+| hmc_acc.dat, label_path.dat | identical | identical |
+| defect_dSdc.dat (calc_S_*_defect) | 4.5e-15 | identical |
+| gauge_obs (plaq, rect, Polyakov) | 2.3e-14 | 4.1e-16 |
+| TopoCool | 2.3e-13 | 8.0e-13 |
+
+**PASS**: the new compiler reproduces PT (swaps, labels, defect action derivatives) to round-off. MD time 3.5 vs 3.8 s
+(a), 4.5 vs 6.8 s (b). All 4 runs end with the known post-output `printf` segfault at shutdown (exit 139), old and new.
+
+## wip/quda-solver 8a4167a: device-resident spinors/gauge (job 65437638) — PASS
+
+Build `runs/qsolver_val2/src` = `git archive 8a4167a` (contains d40074e and af337e8), `build_q1` / `build_q4`.
+Phase-0 24^4 setup, 8 traj, seed 12345, no cooling. `python3 tests/quda/compare_val2.py runs/qsolver_val2/job_65437638`.
+
+| GPUs | run | total s/traj (MD) | vs reference |
+|------|-----|-------------------|--------------|
+| 4 | UseQuda 0 | 25.26 (22.04) | = job 65421234 |
+| 4 | single, QudaDeviceSpinors/Gauge 1 (default) | 14.77 (12.22) | **bit-identical** to host staging; vs UseQuda 0: max\|ΔΔH\| 1.3e-4, plaq 1.1e-11, same accept/reject |
+| 4 | single, host staging (0/0) | 15.60 (13.01) | |
+| 4 | single, device, QudaResidualCheck 0 | 14.54 (11.98) | **bit-identical** to ResidualCheck 1 |
+| 1 | UseQuda 0 | 49.27 (43.89) | |
+| 1 | single, device (default) | 30.91 (26.69) | **bit-identical** to host staging; vs UseQuda 0: 1.4e-4 / 8e-11, same accept/reject |
+| 1 | single, host staging | 33.18 (28.85) | |
+| 1 | single, device, ResidualCheck 0 | 30.44 (26.24) | **bit-identical** to ResidualCheck 1 |
+
+All trajectories accepted; ⟨e^{−ΔH}⟩ 0.989 (4 GPU) / 1.006 (1 GPU), same as UseQuda 0. Speed-up vs old stack Phase 0:
+4 GPU 42.07 → 14.77 s (2.85×), 1 GPU 52.65 → 30.91 s (1.70×).
