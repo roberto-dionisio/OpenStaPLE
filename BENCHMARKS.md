@@ -130,3 +130,47 @@ Start conf check: plaquette/rectangle of `stored_conf.07000` read by this build 
 | 7006 | -0.0467 | 0.5401629693 | 37.72 | 43.83 | 67616 / 62437 / 2630 / 2549 |
 | 7007 | +0.1214 | 0.5399625243 | 37.81 | 43.91 | 67800 / 62616 / 2632 / 2552 |
 | 7008 | +0.0313 | 0.5401705461 | 37.70 | 43.80 | 67625 / 62436 / 2640 / 2549 |
+
+### 0.4 Where the time goes: 24^4, 4 GPUs (jobs 65414300, 65415171)
+
+Wall-clock budget per trajectory (unprofiled runs of 0.3; CG counts and `Timing Loops` printed by the code):
+
+| part | s/traj | share of 43.9 s | source |
+|------|--------|-----------------|--------|
+| multishift CG, all inversions (MD 62.4k + first 2.6k + last 2.5k iterations × 0.551 ms) | **37.3** | **85%** | `Timing Loops` lines, CG-M-iters |
+| everything else in MD + setup + Metropolis (gauge force, fermion force outer products, stout forward and chain rule, momentum/link updates, actions) | 3.6 | 8% | update 40.9 s − CG |
+| gauge MD part of that: ipdot 3.1 ms + halo 2.0 ms + update 0.3 ms per gauge sub-step | ≈0.8 | 2% | GIPD*/GCOMM*/GMS*/GME* in md_diagnostics |
+| gauge observables + save_conf every trajectory (191 MB) | 1.3 | 3% | total − update, no-meas run |
+| cooling (120 steps) + topological charge | 1.7 | 4% | meas − no-meas |
+
+GPU view (PGI_ACC_TIME with CUPTI, rank 0, 2 trajectories, `tests/baseline/profile_breakdown.py --acc`; the profiler
+slows MD to 73 s/traj, the device times below are CUPTI GPU times):
+
+| phase | GPU kernel s/traj | % of kernel time | top kernels |
+|-------|-------------------|------------------|-------------|
+| solver: Dirac Deo/Doe (bulk + 2 boundary kernels each) | 9.84 | 59.8 | acc_Doe_bulk 13.2%, acc_Deo_bulk 11.5%, acc_Doe_d3m 9.1% |
+| solver: BLAS/linalg (multishift updates, reductions) | 4.73 | 28.7 | multiple_combine_in1_minus_in2x_factor_back_into_in1 7.3%, multiple1_combine_... 5.5%, real_scal_prod_loc_1Dcut 3.7% |
+| gauge force (TLSM staples, ipdot) | 0.99 | 6.0 | improved staples typeA/B/C (d3c) ~0.9% each |
+| stout force chain rule (sigma, lambda) | 0.33 | 2.0 | compute_sigma 1.7% |
+| measurements/action | 0.26 | 1.6 | check_unitarity_device |
+| link/momentum update | 0.18 | 1.1 | set_su3_soa_to_zero, mom_exp_times_conf |
+| fermion force outer products | 0.12 | 0.7 | direct_product_of_fermions_into_auxmat |
+| stouting (forward) | 0.01 | 0.1 | exp_minus_QA_times_conf |
+| **total GPU kernel time** | **16.45** | 100 | vs 37.3 s of MD wall: GPU busy ≈ 44% |
+| small host<->device transfers inside compute regions | 14.4 | — | 10.7 s in fermion_matrix.c, 3.6 s in fermionic_utilities.c |
+
+Findings:
+- The solver is ~90% of the GPU work and ~85% of the wall time; fermion force, gauge force and stouting together are
+  <10%. QUDA's multishift CG is the first and by far the largest target.
+- The OpenACC solver is **latency bound**, not bandwidth bound: per CG iteration rank 0 launches 6 Dirac kernels of
+  20-30 us each (bulk 26-30 us, boundary slices 19-20 us for 1/6 of the volume) plus ~10 BLAS/reduction kernels, and
+  every Deo/Doe compute region does a copyin + copyout of a few kB (12-15 us each, 139k launches per 2 traj; probably the
+  loop indices declared outside the `#pragma acc kernels ... async(1)` regions in src/OpenAcc/fermion_matrix.c, which
+  `kernels` copies in and out implicitly — not verified, for the solver owner). Reductions go through MPI_Allreduce every iteration.
+- Halo exchange inside the node goes through OpenMPI smcuda (CUDA IPC peer copies, ~111 kB each) — PtoP memcpy in the
+  nsys 2023.2 profile.
+- Profiling tools: SDK 20.9 nsys 2020.3 records **no CUDA data** with driver 535 (empty report); nsys 2023.2
+  (cuda/12.2 module) works but one rank segfaulted mid-trajectory (partial report used only to cross-check kernel
+  durations); PGI_ACC_TIME needs the SDK CUPTI (`.../20.9/cuda/11.0/extras/CUPTI/lib64`) on LD_LIBRARY_PATH,
+  otherwise ("libcupti.so not found") it reports host-side elapsed times only (this is why
+  `hex_discr/perf/bench_summary.py`, which reads only `device time` lines, summed just 5.6 s).
