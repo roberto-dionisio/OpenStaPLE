@@ -6,6 +6,7 @@
 // quda.h first, before the OSP geometry macros (nd0, sizeh, vol1, ...) exist.
 #include <quda.h>
 #include <mpi.h>
+#include "./quda_params.h"
 
 #include <stdio.h>
 #include <stdlib.h>
@@ -166,32 +167,8 @@ void osp_quda_finalize(void)
 
 static void set_gauge_param(QudaGaugeParam * gp)
 {
-	*gp = newQudaGaugeParam(); // quda.h:1067
-	gp->location = QUDA_CPU_FIELD_LOCATION;
-	gp->X[0] = LOC_N0; gp->X[1] = LOC_N1; gp->X[2] = LOC_N2; gp->X[3] = LOC_N3;
-	gp->anisotropy = 1.0;
-	gp->tadpole_coeff = 1.0;
-	gp->type = QUDA_WILSON_LINKS;            // needed by QUDA_STAGGERED_DSLASH (gaugePrecise)
-	gp->gauge_order = QUDA_QDP_GAUGE_ORDER;
-	gp->t_boundary = QUDA_PERIODIC_T;        // all boundary signs are in our phases
-	gp->cpu_prec = QUDA_DOUBLE_PRECISION;
-	gp->cuda_prec = QUDA_DOUBLE_PRECISION;
-	gp->reconstruct = QUDA_RECONSTRUCT_NO;   // U(3) links with OSP phases: no 12/8
-	gp->cuda_prec_sloppy = sloppy_prec;
-	gp->reconstruct_sloppy = QUDA_RECONSTRUCT_NO;
-	gp->cuda_prec_refinement_sloppy = sloppy_prec;
-	gp->reconstruct_refinement_sloppy = QUDA_RECONSTRUCT_NO;
-	gp->cuda_prec_precondition = sloppy_prec;
-	gp->reconstruct_precondition = QUDA_RECONSTRUCT_NO;
-	gp->cuda_prec_eigensolver = sloppy_prec;
-	gp->reconstruct_eigensolver = QUDA_RECONSTRUCT_NO;
-	gp->gauge_fix = QUDA_GAUGE_FIXED_NO;
-	gp->ga_pad = 0;
-	// the only phase type with an instantiated staggered dslash for SU3 links
-	// (lib/dslash_staggered.hpp:54-76); applied = 1 => QUDA never touches the phases
-	gp->staggered_phase_type = QUDA_STAGGERED_PHASE_MILC;
-	gp->staggered_phase_applied = 1;
-	gp->i_mu = 0.0;
+	const int X[4] = {LOC_N0, LOC_N1, LOC_N2, LOC_N3};
+	ospq_gauge_param(gp, X, sloppy_prec);
 }
 
 // Pack exp(i theta) u into gauge_h on the device, counting the doubles that differ from
@@ -338,38 +315,8 @@ void osp_quda_unpack_vec(const d_complex * host_in, vec3_soa * out, double scale
 
 static void set_invert_param(QudaInvertParam * ip, double mass)
 {
-	*ip = newQudaInvertParam(); // quda.h:1076
-	ip->dslash_type = QUDA_STAGGERED_DSLASH;
-	ip->inv_type = QUDA_CG_INVERTER;
-	ip->mass = mass;
-	// MatQuda rescales a PC result by 0.25/kappa^2 with QUDA_MASS_NORMALIZATION, also for
-	// staggered (lib/interface_quda.cpp:2464-2467): kappa = 1/2 makes it the identity.
-	ip->kappa = 0.5;
-	ip->tol = 1e-10;
-	ip->maxiter = 10000;
-	ip->reliable_delta = (sloppy_prec == QUDA_DOUBLE_PRECISION) ? 0.0 : inverter_tricks.qudaReliableDelta;
-	ip->reliable_delta_refinement = ip->reliable_delta;
-	ip->residual_type = QUDA_L2_RELATIVE_RESIDUAL;
-	ip->solution_type = QUDA_MATPC_SOLUTION;
-	ip->solve_type = QUDA_DIRECT_PC_SOLVE;
 	// OSP even sites have QUDA parity D3_HALO & 1
-	ip->matpc_type = OSPQ_QPAR(0) ? QUDA_MATPC_ODD_ODD : QUDA_MATPC_EVEN_EVEN;
-	ip->dagger = QUDA_DAG_NO;
-	ip->mass_normalization = QUDA_MASS_NORMALIZATION;   // no source rescaling (lib/solve.cpp:37-50)
-	ip->solver_normalization = QUDA_DEFAULT_NORMALIZATION;
-	ip->cpu_prec = QUDA_DOUBLE_PRECISION;
-	ip->cuda_prec = QUDA_DOUBLE_PRECISION;
-	ip->cuda_prec_sloppy = sloppy_prec;
-	ip->cuda_prec_refinement_sloppy = sloppy_prec;
-	ip->cuda_prec_precondition = sloppy_prec;
-	ip->cuda_prec_eigensolver = sloppy_prec;
-	ip->dirac_order = QUDA_DIRAC_ORDER;
-	ip->gamma_basis = QUDA_DEGRAND_ROSSI_GAMMA_BASIS;
-	ip->input_location = QUDA_CPU_FIELD_LOCATION;
-	ip->output_location = QUDA_CPU_FIELD_LOCATION;
-	ip->use_init_guess = QUDA_USE_INIT_GUESS_NO;
-	ip->compute_true_res = 1;
-	ip->verbosity = osp_quda_verbosity();
+	ospq_invert_param(ip, mass, OSPQ_QPAR(0), sloppy_prec, inverter_tricks.qudaReliableDelta, osp_quda_verbosity());
 }
 
 void osp_quda_dslash(vec3_soa * out, const vec3_soa * in, int osp_out_parity)

@@ -561,3 +561,41 @@ with `acc host_data use_device` (open question 2). Step C: mixed precision
 5. Fermion force (`ipdot_acc`) element-wise vs the OpenACC path with identical χ (agreement
    O(residue_md)), then ΔH, plaquette and acceptance of the regression suite and of the
    24^4 reference; reversibility test; 1 vs 4 GPU.
+
+---------------------------------------------------------------------------------------
+
+## Solver port notes (solver & fermion force engineer, Phase 2)
+
+Additional QUDA facts relied on by `src/Quda/` (develop `af7e150`); design in `docs/QUDA_SOLVER.md`.
+
+1. MPI must be initialised before `initCommsGridQuda`: the MPI `Communicator` constructor asserts
+   `MPI_Initialized` (`lib/communicator_mpi.cpp:45-48`). Single-rank OSP builds (no `MULTIDEVICE`)
+   never call `MPI_Init`, so `osp_quda_init` calls it (and `MPI_Finalize` after `endQuda`).
+2. `dslashQuda(out, in, param, parity)`: `parity` is the **destination** parity (`quda.h:1314`); host
+   spinors are single-parity fields because `dslashQuda` builds them with `pc = true`
+   (`lib/interface_quda.cpp:1943`, `x[0] /= 2` in `include/color_spinor_field.h:177`).
+3. `MatQuda` with a PC solution multiplies the result by `0.25/kappa^2` for
+   `QUDA_MASS_NORMALIZATION`, independently of the dslash type (`lib/interface_quda.cpp:2465-2469`);
+   staggered does not otherwise use `kappa`, so the interface sets `kappa = 0.5`.
+4. `checkGauge` (called by `invertMultiShiftQuda`) compares the solver's sloppy, precondition,
+   refinement and eigensolver precisions with the loaded gauge copies and **reloads all sloppy
+   copies** if any differs (`lib/interface_quda.cpp:2609-2620`). `checkInvertParam` defaults
+   `cuda_prec_eigensolver` to the sloppy precision while `checkGaugeParam` defaults the gauge one
+   to `cuda_prec` (`lib/check_params.h`), so leaving them unset with mixed precision costs a
+   reload per solve: set all four explicitly and equal on both structs (`ospq_*_param`).
+5. `invertMultiShiftQuda` aborts on a zero-norm source (`lib/interface_quda.cpp:3810`) and on
+   non-ascending offsets (`:3726`); the interface returns X_i = 0 for a zero source and sorts
+   the shifts (keeping the permutation).
+6. Refinement and iteration count: with `compute_true_res = 1`, every shift whose true residual is
+   above `tol_offset[i]` is refined with CG in `cuda_prec_refinement_sloppy` (`:3845-3936`); in
+   mixed precision the multishift does not compute true residuals (they are `inf`), so every
+   shift is refined. `param->iter` accumulates the multishift and the refinement iterations
+   (`SolverParam::updateInvertParam`, `lib/solver.cpp:591`); `true_res_offset[i]` is updated by
+   the refinement (`lib/solver.cpp:593-594`).
+7. `saveGaugeQuda` with the same `QudaGaugeParam` (QDP order, CPU) returns the resident
+   `gaugePrecise` (`lib/interface_quda.cpp:868-899`); used for the OSP -> QUDA -> OSP layout test.
+8. Linking: the installed `libquda.so` contains the CUDA runtime statically (no `cudart` in its
+   dynamic symbols) and uses the driver API (`cuMemAlloc` etc., `libcuda.so.1`, `libnvidia-ml.so.1`
+   as `NEEDED`); `libstdc++` (gcc 12.2) comes through its RUNPATH. An nvc-linked OSP binary only
+   needs `-L.. -lquda -Wl,-rpath,..`; on login nodes (no driver) the link needs
+   `-Wl,--allow-shlib-undefined`. OpenACC (nvhpc 24.5) and QUDA share the device's primary context.

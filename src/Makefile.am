@@ -184,7 +184,9 @@ bin_PROGRAMS = main deo_doe_test inverter_multishift_test hex_smearing_test chec
 # QUDA (configure --with-quda): interface compiled into every program, plus the solver test
 if USE_QUDA
 __common_sources += Quda/quda_interface.c \
-	Quda/quda_interface.h
+	Quda/quda_interface.h \
+	Quda/quda_params.c \
+	Quda/quda_params.h
 bin_PROGRAMS += quda_solver_test
 quda_solver_test_SOURCES = tests_and_benchmarks/quda_solver_test.c \
 	$(__common_sources)
