@@ -12,15 +12,15 @@ Owner: validator. Every SLURM job of the project is logged here.
 | 2026-11-28 11:54 | 65414960 | 1×4 | 4:23 | dbg | P0 regression suite REF master 7aef349 vs NEW (8^4, 1r/2r) | PASSED (NEW == REF bit-for-bit); 2 pre-existing tool bugs, see 0.2b |
 | 2026-11-28 12:02 | 65415171 | 2×4 | 14:07 | dbg | P0 scaling 24^4 1/2 GPU, 24^3x32 4/8 GPU; PGI_ACC_TIME + nsys 2023.2 profiles | done, see 0.4, 0.5 (nsys 2023.2 run: 1 rank segfault) |
 | 2026-11-28 12:16 | 65416156 | 1×4 | 5:29 | dbg | P0 node throughput: 4 concurrent 1-GPU and 2 concurrent 2-GPU 24^4 streams | 3.3× more traj/node-h with 4×1 GPU, see 0.6 |
-| 2026-11-28 12:27 | 65416571 | 1×4 | — | dbg | DoRevTest after 36a8db5 (standalone) | cancelled before start, merged into 65416942 |
+| 2026-11-28 12:27 | 65416571 | 1×4 | — | dbg | DoRevTest after d586940 (standalone) | cancelled before start, merged into 65416942 |
 | 2026-11-28 12:29 | 65416670 | 1×1 | — | dbg | 8^4 thermalisation (standalone) | cancelled before start, merged into 65416942 |
 | 2026-11-28 12:39 | 65416942 | 1×4 | 4:11 | dbg | reference data (24^4, 8^4 charged TLSM/DBW2, 1r/2r) + 8^4 thermalisation + DoRevTest 1r/2r DP/SP | all done; rev_2r_sp re-run in the same allocation (REMEZ for residue_md 1e-4 missing at first) |
-| 2026-11-28 12:52 | 65417738 | 1×4 | 0:12 | dbg | regression REF quda-port 42d21b2 vs NEW = 42d21b2 + wip/toolchain 6e7c3a6 | aborted: MeasStout 1 in the inputs crashes (pre-existing, see below); MeasStout made a separate step |
+| 2026-11-28 12:52 | 65417738 | 1×4 | 0:12 | dbg | regression REF quda-port d9c6c0b vs NEW = d9c6c0b + wip/toolchain 961fa64 | aborted: MeasStout 1 in the inputs crashes (pre-existing, see below); MeasStout made a separate step |
 | 2026-11-28 12:52 | 65417986 | 1×4 | 4:38 | dbg | same, retry | **PASSED**: NEW bit-identical to REF |
-| 2026-11-28 13:24 | 65420992 | 1×4 | 4:35 | dbg | regression REF quda-port 7ac0d1a vs NEW = 7ac0d1a + wip/toolchain head ac59350 (9cb5a65 stouting.c compute_loc_Lambda + ac59350 main.c MPI finalize order) | **PASSED**: bit-identical |
-| 2026-11-28 13:31 | 65421234 | 2×4 | 9:38 | dbg | QUDA solver validation (wip/quda-solver bcea833 + toolchain ac59350, nvhpc 24.5 + HPC-X): 24^4 8 traj, UseQuda 0/1 double/1 single on 4 GPU and 1 GPU, plain build | **PASS** (a,b,c), see below |
-| 2026-11-28 17:57 | 65436545 | 2×4 | 13:37 | dbg | production readiness, quda-port af337e8 new stack: 4 concurrent 1-GPU streams (UseQuda 0 / 1 double / 1 single), 24^3x32 1 vs 2 nodes (UseQuda 0 / 1 single), UCX transport, PT old vs new | streams and scaling done; PT runs aborted at start (restart needs `label_path.dat`, not copied) → re-run in 65437638 |
-| 2026-11-28 18:12 | 65437638 | 2×4 | 12:31 | dbg | wip/quda-solver 8a4167a (device spinors/gauge) validation 1/4 GPU + PT old vs new re-run | **PASS** both, see below |
+| 2026-11-28 13:24 | 65420992 | 1×4 | 4:35 | dbg | regression REF quda-port 3cd76cb vs NEW = 3cd76cb + wip/toolchain head f9f897a (0345c77 stouting.c compute_loc_Lambda + f9f897a main.c MPI finalize order) | **PASSED**: bit-identical |
+| 2026-11-28 13:31 | 65421234 | 2×4 | 9:38 | dbg | QUDA solver validation (wip/quda-solver 25b8ec7 + toolchain f9f897a, nvhpc 24.5 + HPC-X): 24^4 8 traj, UseQuda 0/1 double/1 single on 4 GPU and 1 GPU, plain build | **PASS** (a,b,c), see below |
+| 2026-11-28 17:57 | 65436545 | 2×4 | 13:37 | dbg | production readiness, quda-port 26519c0 new stack: 4 concurrent 1-GPU streams (UseQuda 0 / 1 double / 1 single), 24^3x32 1 vs 2 nodes (UseQuda 0 / 1 single), UCX transport, PT old vs new | streams and scaling done; PT runs aborted at start (restart needs `label_path.dat`, not copied) → re-run in 65437638 |
+| 2026-11-28 18:12 | 65437638 | 2×4 | 12:31 | dbg | wip/quda-solver 9955db8 (device spinors/gauge) validation 1/4 GPU + PT old vs new re-run | **PASS** both, see below |
 
 ## Pre-existing data (not from this project's jobs)
 
@@ -42,7 +42,7 @@ the last restarts of those streams failed with `Error in reading file: ../../src
 ## Phase 0 baseline
 
 All Phase 0 numbers: old stack only (nvhpc 20.9 = pgcc 20.9-0, CUDA 11.0 bundled, OpenMPI 3.1.5 bundled),
-git `5cf95b5` (quda-port HEAD = master + imports), driver 535.274.02, A100-SXM-64GB.
+git `1c7ec0e` (quda-port HEAD = master + imports), driver 535.274.02, A100-SXM-64GB.
 
 ### 0.1 Build check of the imports (2026-11-28, login node)
 
@@ -132,7 +132,7 @@ Start conf check: plaquette/rectangle of `stored_conf.07000` read by this build 
 - update = MD setup (stouting + first rational inversion, 1.8 s) + MD (37.3 s) + Metropolis (last inversion + action, 1.7 s);
   total adds gauge measurements, conf save (≈1.3 s) and, in the meas run, cooling/topology (≈1.7 s/traj).
 - The two runs are **bit-identical trajectory by trajectory** (same seed; dH, plaquette, CG counts): cooling does not touch
-  the RNG or the conf. Timings and CG counts agree with the production history (same algorithm, commit 027185d vs 5cf95b5).
+  the RNG or the conf. Timings and CG counts agree with the production history (same algorithm, commit 027185d vs 1c7ec0e).
 - Per-trajectory values: `python3 tests/baseline/summarize_run.py <rundir>`.
 
 | traj | dH | plaquette | MD s | total s (meas) | CG-M tot / MD / FI / LI |
@@ -235,11 +235,11 @@ Concurrent 1-GPU streams do not slow each other down (MD 46.7 s, as for a 1-GPU 
 and no code change, running the 4 streams as 4 single-GPU jobs on one node gives 3.3× the trajectories per node-hour
 of the current layout. This is also the bar any QUDA multi-GPU solution has to beat on 24^4.
 
-## MD reversibility after the DoRevTest fix 36a8db5 (job 65416942)
+## MD reversibility after the DoRevTest fix d586940 (job 65416942)
 
 24^4 production setup (conf 7000, seed 4242), `DoRevTest 1`: one trajectory forward, momenta flipped, one
 trajectory back; `Reversibility test: Conf_error / momenta_error` (`update_versatile.c:385-410`). Builds
-`build_24c24_{1r,2r}` rebuilt at 36a8db5 (`sp_alloc_vars.c` regenerated by configure).
+`build_24c24_{1r,2r}` rebuilt at d586940 (`sp_alloc_vars.c` regenerated by configure).
 
 | MD precision | ranks | Conf_error | momenta_error |
 |--------------|-------|------------|---------------|
@@ -255,7 +255,7 @@ SP MD (with the backward leg done by the DP integrator, as coded at `update_vers
 ## Reference data for Phase 2/3 (job 65416942; tests/reference/README.md)
 
 Old stack, `tests/reference/dump_reference.c` linked against `build_24c24_{1r,2r}`, `build_ref8_{1r,2r}`,
-`build_ref8dbw2_{1r,2r}` (commit 36a8db5+). Data in `/leonardo_scratch/large/userexternal/rdionisi/benchmark/reference_data/`
+`build_ref8dbw2_{1r,2r}` (commit d586940+). Data in `/leonardo_scratch/large/userexternal/rdionisi/benchmark/reference_data/`
 (24^4: 1.6 GB per rank count; 8^4: 22 MB).
 
 | dataset | plaquette (ReTr/3) | multishift orders md/metro, CG iters, max true rel. residual (target 1e-12) | force replica vs `fermion_force_soloopenacc` |
@@ -271,9 +271,9 @@ U, V unitary to 1e-15; KS phases in physical x,y,z,t exactly as documented; **th
 numpy to (V, θ, χ) reproduces `Doe_chi` to 2e-16 and `M_chi` to 3e-16**, also for the charged flavours with μ and
 E/B fields; forces exactly traceless anti-Hermitian.
 
-## Validation of wip/toolchain 6e7c3a6 ('2*mu + !parity' → '2*mu + (1-parity)', nvhpc ≥ 24.5 workaround), old stack (job 65417986)
+## Validation of wip/toolchain 961fa64 ('2*mu + !parity' → '2*mu + (1-parity)', nvhpc ≥ 24.5 workaround), old stack (job 65417986)
 
-REF = quda-port 42d21b2 (git archive), NEW = 42d21b2 + `git diff 5cf95b5..6e7c3a6 -- src` (= the merge; 12 files),
+REF = quda-port d9c6c0b (git archive), NEW = d9c6c0b + `git diff 1c7ec0e..961fa64 -- src` (= the merge; 12 files),
 `tests/regression/build_pair.sh toolchain HEAD merge:wip/toolchain`, then
 `REFSRC=.../toolchain/ref NEWSRC=.../toolchain/new sbatch tests/regression/job_regression.sh`. 8^4, 1 and 2 ranks.
 The suite now also measures cooled topological charge after the trajectory (MeasCool, `Meas/gauge_meas.c`) and runs
@@ -294,26 +294,26 @@ stout topological-charge measurement: `MeasStout 1` **aborts in REF and NEW alik
 uses MeasStout 0): `FATAL ERROR: data in PRESENT clause was not found on device: name=u`, `Meas/gauge_meas.c:34`
 (`compute_local_topological_charge`), after the isotropic stouting of the measurement.
 
-### wip/toolchain head ac59350 (9cb5a65 + ac59350), old stack (job 65420992)
+### wip/toolchain head f9f897a (0345c77 + f9f897a), old stack (job 65420992)
 
-REF = quda-port 7ac0d1a (contains 6e7c3a6 via a542844), NEW = 7ac0d1a + `git diff 6e7c3a6..ac59350 -- src`
+REF = quda-port 3cd76cb (contains 961fa64 via a6034c1), NEW = 3cd76cb + `git diff 961fa64..f9f897a -- src`
 (`src/OpenAcc/stouting.c`: TMP scratch reuse in compute_loc_Lambda, i.e. the stout force chain rule;
 `src/OpenAcc/main.c`: MPI finalized before the OpenACC shutdown). Same suite as above, 8^4, 1 and 2 ranks:
 main dp/sp (actions, plaq, rect, Polyakov, dH), cooled topology, inverter dp/sp, DoRevTest dp/sp, hex_smearing_test
 → **all bit-identical, PASS** (deo_doe_test 1r 2e-16 as before; same pre-existing failures: deo_doe_test 2r SIGFPE,
 MeasStout abort). Note: the 2-rank no-random `main` runs segfault in a `printf` after "Allocated memory before the
 shutdown", in REF and NEW alike and already in job 65414960 (OpenMPI 3.1.5), i.e. after all output is written;
-ac59350 does not change that on the old stack.
+f9f897a does not change that on the old stack.
 
 ## Phase 2: independent validation of the QUDA multishift solver (job 65421234)
 
-Source: `git archive wip/quda-solver` at **bcea833** + `git diff 6e7c3a6..ac59350 -- src` (toolchain fix #2 9cb5a65
-in `stouting.c`, and ac59350 in `main.c`, merged: the merge was used instead of the `stout_o1.sh` -O1 workaround), in
+Source: `git archive wip/quda-solver` at **25b8ec7** + `git diff 961fa64..f9f897a -- src` (toolchain fix #2 0345c77
+in `stouting.c`, and f9f897a in `main.c`, merged: the merge was used instead of the `stout_o1.sh` -O1 workaround), in
 `runs/qsolver_val/src` (SOURCE file). Built with the author's `scripts/quda_solver/build.sh` (nvhpc 24.5 + gcc 12.2 +
 HPC-X 2.19, `-O3`, QUDA af7e150): `build_q4` (24^3×6, 4 ranks, `--with-quda`), `build_q1` (24^4, 1 rank,
 `--with-quda`), `build_n4` (24^3×6, 4 ranks, no QUDA). Runs: Phase-0 setup (new_LCP input, conf 7000, seed 12345,
 no cooling, 8 traj), `srun` direct launch, defaults otherwise (host staging, `QudaReliableDelta` 0.1, own tunecache copy).
-Later commits on wip/quda-solver (0f9b2f4 device spinors, 8aabdd3, 6618b6c, 0de66f4) are **not** covered.
+Later commits on wip/quda-solver (37172d0 device spinors, 6d021cc, 48b2981, 9bd45cc) are **not** covered.
 Tables: `python3 tests/quda/compare_solver_val.py runs/qsolver_val/job_65421234` (full output in `compare.md` there).
 
 **(a) nvhpc 24.5 build, UseQuda 0, 4 GPUs vs old stack Phase 0 (job 65414300): PASS.** Same 8 trajectories, all
@@ -354,10 +354,10 @@ Timings, 24^4, s/traj (mean of traj 2–8; traj 1 within 0.1 s of MD, +0.6–1.2
 24^4: 1 stream × 4 GPU single sloppy = 232 traj/node-h; 4 streams × 1 GPU single sloppy ≈ 430 traj/node-h (assuming no
 interference, as measured for the old stack) vs 82 for the production layout today.
 
-## Production readiness of the new stack (quda-port af337e8, nvhpc 24.5 + HPC-X 2.19, `--with-quda`; job 65436545)
+## Production readiness of the new stack (quda-port 26519c0, nvhpc 24.5 + HPC-X 2.19, `--with-quda`; job 65436545)
 
-Builds from `git archive af337e8` in `runs/prod_ready/src` (`tests/baseline/build_new_stack.sh`, flags of
-`scripts/quda_solver/build.sh`). QUDA defaults of af337e8 (host staging). 24^4 runs: Phase-0 setup, no cooling,
+Builds from `git archive 26519c0` in `runs/prod_ready/src` (`tests/baseline/build_new_stack.sh`, flags of
+`scripts/quda_solver/build.sh`). QUDA defaults of 26519c0 (host staging). 24^4 runs: Phase-0 setup, no cooling,
 conf saved every trajectory.
 
 ### Node throughput with 4 independent 1-GPU streams at the same time (24^4, seeds 1001-1004, 4 traj each)
@@ -396,7 +396,7 @@ intra-node GPU buffers use `cuda_ipc`, small host messages `sysv/memory`; **no `
 
 ### Parallel tempering, old stack vs new stack (job 65437638)
 
-Builds of af337e8: `opt4`/`opt2x2` (nvhpc 20.9) and `npt4`/`npt2x2` (nvhpc 24.5 + HPC-X), TLSM 12^4. Restart from
+Builds of 26519c0: `opt4`/`opt2x2` (nvhpc 20.9) and `npt4`/`npt2x2` (nvhpc 24.5 + HPC-X), TLSM 12^4. Restart from
 `pt_scaling/test_fisher/{a1,b1}` (confs + `label_path.dat` copied), 6 trajectories, ThermNtraj 0, same seed,
 `OPENSTAPLE_DSDC_EVERY=1`, cr_values 1/0.9/0.8/0.7 (a: 4 replicas × 1 rank) and 1/0.8 (b: 2 replicas × 2 ranks):
 
@@ -411,9 +411,9 @@ Builds of af337e8: `opt4`/`opt2x2` (nvhpc 20.9) and `npt4`/`npt2x2` (nvhpc 24.5 
 **PASS**: the new compiler reproduces PT (swaps, labels, defect action derivatives) to round-off. MD time 3.5 vs 3.8 s
 (a), 4.5 vs 6.8 s (b). All 4 runs end with the known post-output `printf` segfault at shutdown (exit 139), old and new.
 
-## wip/quda-solver 8a4167a: device-resident spinors/gauge (job 65437638) — PASS
+## wip/quda-solver 9955db8: device-resident spinors/gauge (job 65437638) — PASS
 
-Build `runs/qsolver_val2/src` = `git archive 8a4167a` (contains d40074e and af337e8), `build_q1` / `build_q4`.
+Build `runs/qsolver_val2/src` = `git archive 9955db8` (contains 52f0278 and 26519c0), `build_q1` / `build_q4`.
 Phase-0 24^4 setup, 8 traj, seed 12345, no cooling. `python3 tests/quda/compare_val2.py runs/qsolver_val2/job_65437638`.
 
 | GPUs | run | total s/traj (MD) | vs reference |

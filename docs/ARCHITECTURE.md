@@ -1,4 +1,4 @@
-# OpenStaPLE architecture (as of branch `quda-port`, HEAD 5cf95b5)
+# OpenStaPLE architecture (as of branch `quda-port`, HEAD 1c7ec0e)
 
 Scope: the code path of a production RHMC run and the data layouts / conventions that a
 QUDA port has to reproduce bit-for-bit (up to round-off). All references are

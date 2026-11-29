@@ -114,7 +114,7 @@ link C in `calc_loc_plaquettes_nnptrick` reuses the address `u + (2*mu+parity)*s
 i.e. the nvc front-end CSE treats `2*mu + !parity` and `2*mu + parity` as equal (before NVVM, hence CUDA-version
 independent). The same kernel written with `(1-parity)` or `(parity^1)` is correct. This alone explains the plaquette
 ~0 of a good configuration and the broken gauge covariance of stout/HEX smearing.
-Fix: commit `6e7c3a6` on `wip/toolchain` (mechanical `!parity` -> `(1-parity)`, `!p` -> `(1-p)` in 12 files; C
+Fix: commit `961fa64` on `wip/toolchain` (mechanical `!parity` -> `(1-parity)`, `!p` -> `(1-p)` in 12 files; C
 semantics unchanged since parity is 0/1). With it, `hex_smearing_test`: gauge covariance 4e-15, HEX(0,0,rho) vs stout 1e-14.
 
 Root cause #2 (found, fixed): `compute_loc_Lambda()` (stouting.c, called by `compute_lambda`) used `TMP` as scratch:
@@ -122,14 +122,14 @@ store B1 -> read (tr1) -> store B2 -> read (tr2) -> store U*Sigma' -> read (Gamm
 (any `-gpu=cudaX.Y`, with/without restrict, fma, unrolling, vectorisation) returns a Lambda that differs from the
 -O1 build at every site (`compute_lambda` on random input, device output dumped and compared; `compute_sigma` alone
 agrees O3 vs O1 to 1e-15). Keeping the three scratch matrices in local variables (final U*Sigma' still stored
-into TMP) gives correct code. Fix: commit `9cb5a65`. A scan of src/ (excluding generated `sp_*`, DbgTools) for
+into TMP) gives correct code. Fix: commit `0345c77`. A scan of src/ (excluding generated `sp_*`, DbgTools) for
 device routines that store the same `ptr->field[idx]` more than once finds no other instance; remaining
 `x[i].field[idx]` double stores are host code (io.c) and the PT-only `calc_S_*_defect` in HPT_utilities.c
 (not exercised by the tests below; to be checked by the validator with a PT run).
-Pattern class #1: after `6e7c3a6` there is no `!var` left in index arithmetic in src/ (only `!strcmp`, `!fp`, ...).
+Pattern class #1: after `961fa64` there is no `!var` left in index arithmetic in src/ (only `!strcmp`, `!fp`, ...).
 
 Also: `main` segfaulted in `MPI_Finalize` (UCX cuda_ipc cleanup after `acc_shutdown`, exit 139 after all work was done)
--> commit `ac59350` finalizes MPI before the OpenACC shutdown.
+-> commit `f9f897a` finalizes MPI before the OpenACC shutdown.
 
 ### Validation of the fixed sources on nvhpc 24.5 + HPC-X 2.19 (job 65420041)
 Same build flags as `build/script_compile_Open_StaPLE_leo_nvhpc24.sh` (`-acc=noautopar -O3 -gpu=cc80 -U__GNUC__`).
@@ -158,6 +158,6 @@ Meas run: TopoCool (Q along 120 cooling steps, 8 confs, 104 rows) agrees with th
 | date (UTC) | job id | nodes | wall | purpose | result |
 |---|---|---|---|---|---|
 | 2026-11-28 11:33-12:02 | 65414135 | 1 | 29:03 | QUDA build (148 s) + install; QUDA staggered tests 1 & 4 GPU (overlap steps); OpenStaPLE toolchain reproducer + diagnostics (overlap steps) | build OK, all QUDA tests pass; nv24.5 OpenStaPLE failure reproduced |
-| 2026-11-28 12:10-12:39 | 65414935 | 1 | 29:02 | OpenStaPLE nvhpc 24.5/25.11 miscompile bisection (diag program, per-file -O1 relinks) | root cause #1 found + fixed (6e7c3a6), #2 localised to stouting.c |
-| 2026-11-28 12:43-13:09 | 65416973 | 1 | 25:24 | bisection of #2 (flag/source variants, compute_lambda/compute_sigma dumps) | root cause #2 found + fixed (9cb5a65); hex test PASSED |
+| 2026-11-28 12:10-12:39 | 65414935 | 1 | 29:02 | OpenStaPLE nvhpc 24.5/25.11 miscompile bisection (diag program, per-file -O1 relinks) | root cause #1 found + fixed (961fa64), #2 localised to stouting.c |
+| 2026-11-28 12:43-13:09 | 65416973 | 1 | 25:24 | bisection of #2 (flag/source variants, compute_lambda/compute_sigma dumps) | root cause #2 found + fixed (0345c77); hex test PASSED |
 | 2026-11-28 13:09-13:23 | 65420041 | 1 | ~14 | nv24.5 validation: hex test, deo_doe/inverter 8^4, 24^4 RHMC 4 GPU (nomeas, meas) | all agree with old stack; 25.4 vs 42.2 s/traj |
