@@ -28,6 +28,14 @@ Lead-owned handoff file. Newest session on top.
 - **Old stack scales badly off-node**: 4HEX 24^3x48, 1 GPU 45.4 s/traj MD, 2 GPU 26.7 s,
   8 GPU (2 nodes) 74.6 s (efficiency 8%). New stack (wrong results) 8 GPU 11.8 s.
 
+### 2026-11-29 16:20 UTC: resumed ("continue optimizing")
+- History of quda-port / wip/* / local-features rewritten locally to drop Claude co-author trailers
+  (user request; old->new hash map `/leonardo_work/INF26_npqcd/rdionisi/hashmap_rewrite_20261129.txt`,
+  backups `backup/pre-rewrite/*`). Force-push to GitHub blocked by permissions: the user runs
+  `git push --force-with-lease origin local-features quda-port wip/quda-solver wip/toolchain`.
+  Clean feature branch published as `features` (= local-features). No Claude trailers from now on.
+- Solver: finish/validate Phase 3a; architect: docs/PHASE4_DESIGN.md (runtime geometry, 4D decomposition).
+
 ### PAUSED by the user at 2026-11-28 ~20:05 UTC — how to resume
 1. `squeue --me`; `git log --oneline -5 quda-port wip/quda-solver`; read BENCHMARKS.md tail.
 2. Done before the pause: job 65437638 PASS (280149c): `9955db8` merged into quda-port (`357ff6b`);
