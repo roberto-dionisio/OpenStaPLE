@@ -382,6 +382,21 @@ TODO(next-session): (1) report 3a to the lead for validator check (reference for
 (2) optional tight-tolerance DoRevTest (dirs `runs/quda_solver/revt_r1_g{0,1}`, need REMEZ files for residue
 1e-11); (3) start 3b (recon-13 for neutral flavours, §8d).
 
+## 10. Phase 4.1 (first item): fermion force pieces on QUDA fields — NOT STARTED (session wind-down)
+
+TODO(next-session), plan (docs/PHASE4_DESIGN.md §2.2 (ii), §2.4 stage 4.1), switch `QudaFermionForce` (default 0):
+1. Keep the multishift solutions resident (`make_resident_solution`, quda.h:425) instead of copying X_i back.
+2. Shim (quda_shim.cpp, compiled with QUDA headers; CUDA kernels need nvcc -> add a small `quda_force.cu`
+   built with $CUDA_HOME/bin/nvcc and QUDA's flags, or use QUDA's `computeStaggeredOprod`
+   (include/staggered_oprod.h) for the phase-free outer product O = sum_i a_i [h_i s_i^dag, -s_i h_i^dag]
+   with x_o = D_oe x_e from `dslashQuda` / Dirac::Dslash, residue_i = 8 a_i (QUDA_NOTES §4.1)).
+3. Custom kernels: Sigma' += e^{i theta} O per flavour (phases from the QDP-ordered phase buffer), and
+   F = -TA(U Sigma) (OSP `multiply_conf_times_force_and_take_ta_nophase` convention) on the native fields;
+   while the stout chain rule stays OSP, copy Sigma' back to OSP's gl3 layout via the shim (QDP order, recon 18).
+4. Gates: Sigma' (`sigma_prime.osp`), Sigma, ipdot vs tests/reference 1r/2r <= 1e-12 relative (extend
+   quda_ref_check), 1-traj dH vs OSP path <= 1e-8 (double solves), DoRevTest, 1 vs 4 GPU; then 24^4 timings.
+5. Afterwards: stout forward via STOUTStep (dir_ignore = 4) through the shim keeping all levels, + chain rule.
+
 ## 7. Open problems
 
 - (resolved) Full RHMC with StoutSteps > 0 on nvhpc 24.5 needed the `stouting.c` workaround until
