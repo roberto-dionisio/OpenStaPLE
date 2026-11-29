@@ -28,6 +28,8 @@ Lead-owned handoff file. Newest session on top.
 - **Old stack scales badly off-node**: 4HEX 24^3x48, 1 GPU 45.4 s/traj MD, 2 GPU 26.7 s,
   8 GPU (2 nodes) 74.6 s (efficiency 8%). New stack (wrong results) 8 GPU 11.8 s.
 
+### PAUSED by the user again at 2026-11-29 ~16:35 UTC (resume steps below still apply; Phase 3a WIP on wip/quda-solver, see docs/QUDA_SOLVER.md §9)
+
 ### 2026-11-29 16:20 UTC: resumed ("continue optimizing")
 - History of quda-port / wip/* / local-features rewritten locally to drop Claude co-author trailers
   (user request; old->new hash map `/leonardo_work/INF26_npqcd/rdionisi/hashmap_rewrite_20261129.txt`,
