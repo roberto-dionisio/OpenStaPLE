@@ -46,7 +46,8 @@ Lead-owned handoff file. Newest session on top.
    s/traj (dH within 7e-6), 4 GPU 14.8 -> 14.2. Open: QUDA's link exponential differs from OSP by 1e-11,
    switched to its Taylor form — built but not re-run: next step `scripts/quda_solver/job_p3a.sh`, then
    validator, then 3b recon-13.
-4. Not started: Phase 4 (4D decomposition / runtime geometry), Phase 5 cleanup, Phase 6 ensembles.
+4. Phase 4 design written (docs/PHASE4_DESIGN.md, 95bef2b): runtime geometry R0-R5 (bit-identical steps,
+   ~5-15 agent-days), 4-D stages 4.0-4.5; waiting on user decisions (Open questions). Phase 5/6 not started.
 
 ### Task list
 | # | Task | Owner | Status |
@@ -86,6 +87,12 @@ independent streams should run 1 GPU per stream. (Told the user 2026-11-28.)
 See `BENCHMARKS.md` job log.
 
 ### Open questions for the user
+- Phase 4 decisions (docs/PHASE4_DESIGN.md, 95bef2b): (1) which lattice sizes / GPU counts need 4-D at all;
+  (2) OK to depend on QUDA internals (C++ shim) and eventually drop the OpenACC path for the remaining
+  hot-path kernels (custom CUDA on QUDA's extended fields, ~25-35 agent-days, vs extending the OpenACC
+  1-D halos to 4-D, ~30-40)?; (3) PT stays a compile-time variant?; (4) drop SinglePrecMD and the sp_*
+  generated files?; (5) QUDA dimension order (logical vs physical; recon-13 wants physical);
+  (6) conf I/O to MPI-IO?
 - Reference setup: `new_LCP/L24_T24_b3.750` is 24^4 (nt=24) although its sbatch job name says
   L24_T32. We use 24^4 as the Phase 0 reference unless told otherwise.
 - (answered 2026-11-28) PT is OUT OF SCOPE for the first QUDA milestone: plain RHMC only; PT
