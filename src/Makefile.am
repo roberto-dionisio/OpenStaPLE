@@ -191,6 +191,17 @@ bin_PROGRAMS += quda_solver_test
 quda_solver_test_SOURCES = tests_and_benchmarks/quda_solver_test.c \
 	$(__common_sources)
 nodist_quda_solver_test_SOURCES = $(__common_generated_sources)
+__common_sources += Quda/quda_gauge.c \
+	Quda/quda_gauge.h \
+	Quda/quda_shim.h
+# C++ shim into QUDA internals, compiled with QUDA's host compiler (configure.ac, QUDA_CXX)
+QUDA_SHIM_OBJ = Quda/quda_shim.$(OBJEXT)
+$(QUDA_SHIM_OBJ): $(srcdir)/Quda/quda_shim.cpp $(srcdir)/Quda/quda_shim.h
+	@$(MKDIR_P) Quda
+	$(QUDA_CXX) $(QUDA_SHIM_CXXFLAGS) -c -o $@ $(srcdir)/Quda/quda_shim.cpp
+LDADD = $(QUDA_SHIM_OBJ)
+EXTRA_DIST = Quda/quda_shim.cpp
+CLEANFILES = $(QUDA_SHIM_OBJ)
 # QUDA-only check against tests/reference/ data (no OpenStaPLE kernels involved)
 bin_PROGRAMS += quda_ref_check
 quda_ref_check_SOURCES = tests_and_benchmarks/quda_ref_check.c \
@@ -210,6 +221,9 @@ main_SOURCES =	OpenAcc/main.c\
 	$(__common_sources) 
 
 main_LDADD = libdbghook.a
+if USE_QUDA
+main_LDADD += $(QUDA_SHIM_OBJ)
+endif
 
 nodist_main_SOURCES = $(__common_generated_sources)
 

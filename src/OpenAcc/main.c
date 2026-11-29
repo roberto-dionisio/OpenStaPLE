@@ -79,6 +79,7 @@
 #include "../Include/stringify.h"
 #ifdef USE_QUDA
 #include "../Quda/quda_interface.h"
+#include "../Quda/quda_gauge.h"
 #endif
 
 #include <errno.h>
@@ -630,6 +631,8 @@ void main_loop(){
                 if(inverter_tricks.useQuda){ // per-trajectory profile of the QUDA multishift path
                   osp_quda_print_times("trajectory");
                   osp_quda_reset_times();
+                  osp_quda_gauge_print_times("trajectory");
+                  osp_quda_gauge_reset_times();
                 }
 #endif
 
@@ -1151,6 +1154,7 @@ void initial_setup(int argc, char* argv[]){
 #else
     osp_quda_init(devinfo.single_dev_choice);
 #endif
+    if(inverter_tricks.qudaGaugeMD) osp_quda_gauge_init();
   }
 #endif
 
@@ -1293,6 +1297,7 @@ void cleanup(){
 
 #ifdef USE_QUDA
   // needs MPI and the CUDA context: first (single-rank builds: also MPI_Finalize, QUDA initialised MPI)
+  osp_quda_gauge_finalize();
   osp_quda_finalize();
 #endif
 

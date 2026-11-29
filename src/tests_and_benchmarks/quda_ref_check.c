@@ -173,6 +173,131 @@ static double reldiff(const double complex * a, const double complex * b) // |a 
 	return sqrt(t / norm2(b));
 }
 
+// exported by libquda: quda::qudaDeviceSynchronize_ (include/quda_api.h:200), for timings
+extern void _ZN4quda22qudaDeviceSynchronize_EPKcS1_S1_(const char *, const char *, const char *);
+static void dev_sync(void){ _ZN4quda22qudaDeviceSynchronize_EPKcS1_S1_("ref_check", __FILE__, "0"); }
+
+// QDP buffer of thin links (no phases), all 3 rows as stored in the file
+static void build_thin_gauge(double * g, const reffile * U)
+{
+	FOR_LOCAL_SITES {
+		const int l[4] = {l0, l1, l2, l3};
+		int p[4];
+		phys_coords(l, p);
+		const int par = (l0 + l1 + l2 + l3) & 1;
+		const long xcb = xcb_of(l);
+		const double * v = U->d + ospref_offset(&U->h, 0, p[0], p[1], p[2], p[3]);
+		for(int k = 0; k < 4; k++){
+			const int mu = lmap[k];
+			double * dst = g + (size_t) k * 2 * volh * 18 + ((size_t) par * volh + xcb) * 18;
+			for(int e = 0; e < 18; e++) dst[e] = v[mu*18 + e];
+		}
+	}
+}
+
+// QUDA gauge force (plaquette + rectangle paths, c0/c1 of summary.json) vs gauge_force.osp, and timings
+// of computeGaugeForceQuda / updateGaugeFieldQuda with resident fields, recon 18 and 12.
+static void check_gauge_force(const char * dir, const char * summary, int nrep)
+{
+	const double c0 = json_number(summary, "c0"), c1 = json_number(summary, "c1");
+	if(0 == rank) printf("\n==== gauge force: c0 = %.16g, c1 = %.16g ====\n", c0, c1);
+	reffile U, F;
+	ref_read(&U, dir, "conf_thin");
+	ref_read(&F, dir, "gauge_force");
+	double * gauge = malloc((size_t) 4 * 2 * volh * 18 * sizeof(double));
+	double * mom = malloc((size_t) 4 * 2 * volh * 10 * sizeof(double));
+	void * gptr[4], * mptr[4];
+	for(int k = 0; k < 4; k++){
+		gptr[k] = (void *) (gauge + (size_t) k * 2 * volh * 18);
+		mptr[k] = (void *) (mom + (size_t) k * 2 * volh * 10);
+	}
+	build_thin_gauge(gauge, &U);
+	int *** paths; int * lengths; double * coeffs;
+	const int np = ospq_gauge_paths(c0, c1, &paths, &lengths, &coeffs);
+
+	const QudaReconstructType recons[2] = {QUDA_RECONSTRUCT_NO, QUDA_RECONSTRUCT_12};
+	for(int ir = 0; ir < 2; ir++){
+		QudaGaugeParam gp;
+		ospq_thin_gauge_param(&gp, X, recons[ir]);
+		loadGaugeQuda((void *) gptr, &gp);
+		// F = TA(U * sum c_p W_p): overwrite_mom, dt = -1, host output
+		memset(mom, 0, (size_t) 4 * 2 * volh * 10 * sizeof(double));
+		gp.use_resident_gauge = 1;
+		gp.overwrite_mom = 1;
+		gp.return_result_mom = 1;
+		computeGaugeForceQuda((void *) mptr, NULL, paths, lengths, coeffs, np, 5, -1.0, &gp);
+		double maxd = 0, maxf = 0;
+		FOR_LOCAL_SITES {
+			const int l[4] = {l0, l1, l2, l3};
+			int p[4];
+			phys_coords(l, p);
+			const int par = (l0 + l1 + l2 + l3) & 1;
+			const long xcb = xcb_of(l);
+			const double * f = F.d + ospref_offset(&F.h, 0, p[0], p[1], p[2], p[3]);
+			for(int k = 0; k < 4; k++){
+				const double * m = mom + (size_t) k * 2 * volh * 10 + ((size_t) par * volh + xcb) * 10;
+				// recon-10 unpack (include/gauge_field_order.h:1278-1290)
+				double complex q[9];
+				q[0] = I * m[6]; q[1] = m[0] + I * m[1]; q[2] = m[2] + I * m[3];
+				q[3] = -m[0] + I * m[1]; q[4] = I * m[7]; q[5] = m[4] + I * m[5];
+				q[6] = -m[2] + I * m[3]; q[7] = -m[4] + I * m[5]; q[8] = I * m[8];
+				const double * r = f + lmap[k] * 18;
+				for(int e = 0; e < 9; e++){
+					const double d = cabs(q[e] - (r[2*e] + I * r[2*e+1]));
+					if(d > maxd) maxd = d;
+					if(cabs(q[e]) > maxf) maxf = cabs(q[e]);
+				}
+			}
+		}
+		double gmaxd, gmaxf;
+		MPI_Allreduce(&maxd, &gmaxd, 1, MPI_DOUBLE, MPI_MAX, comm);
+		MPI_Allreduce(&maxf, &gmaxf, 1, MPI_DOUBLE, MPI_MAX, comm);
+		char lbl[160];
+		snprintf(lbl, sizeof(lbl), "gauge force recon %d: max |F_quda - F_ref| (max |F| = %.3g)", (int) recons[ir], gmaxf);
+		report(lbl, gmaxd, 1e-12);
+
+		// timings with resident gauge and momentum
+		memset(mom, 0, (size_t) 4 * 2 * volh * 10 * sizeof(double));
+		QudaGaugeParam mp = gp;
+		mp.use_resident_gauge = 0; mp.overwrite_mom = 0; mp.return_result_mom = 0; mp.make_resident_mom = 1;
+		momResidentQuda((void *) mptr, &mp);
+		gp.overwrite_mom = 0; gp.return_result_mom = 0; gp.use_resident_mom = 1; gp.make_resident_mom = 1;
+		computeGaugeForceQuda(NULL, NULL, paths, lengths, coeffs, np, 5, 1e-3, &gp); // tuning
+		dev_sync();
+		double t0 = wtime();
+		for(int r = 0; r < nrep; r++) computeGaugeForceQuda(NULL, NULL, paths, lengths, coeffs, np, 5, 1e-3, &gp);
+		dev_sync();
+		const double tf = (wtime() - t0) / nrep;
+		QudaGaugeParam up = gp;
+		up.use_resident_gauge = 1; up.use_resident_mom = 1; up.make_resident_gauge = 1; up.make_resident_mom = 1;
+		up.return_result_gauge = 0;
+		updateGaugeFieldQuda(NULL, NULL, 1e-3, 0, 1, &up); // tuning
+		dev_sync();
+		t0 = wtime();
+		for(int r = 0; r < nrep; r++) updateGaugeFieldQuda(NULL, NULL, 1e-3, 0, 1, &up);
+		dev_sync();
+		const double tu = (wtime() - t0) / nrep;
+		QudaGaugeParam ap = gp;
+		ap.use_resident_mom = 1; ap.make_resident_mom = 1;
+		t0 = wtime();
+		double act = 0;
+		for(int r = 0; r < nrep; r++) act = momActionQuda(NULL, &ap);
+		const double ta = (wtime() - t0) / nrep;
+		t0 = wtime();
+		for(int r = 0; r < nrep; r++) loadGaugeQuda((void *) gptr, &gp);
+		dev_sync();
+		const double tl = (wtime() - t0) / nrep;
+		if(0 == rank)
+			printf("  timing recon %2d: computeGaugeForceQuda %.3f ms, updateGaugeFieldQuda %.3f ms, momActionQuda %.3f ms (S = %.6g), "
+						 "loadGaugeQuda from host %.3f ms\n", (int) recons[ir], 1e3 * tf, 1e3 * tu, 1e3 * ta, act, 1e3 * tl);
+		mp.make_resident_mom = 0; mp.return_result_mom = 1;
+		momResidentQuda((void *) mptr, &mp); // free the resident momentum
+	}
+	ospq_free_gauge_paths(paths, lengths, coeffs, np);
+	free(gauge); free(mom);
+	ref_free(&U); ref_free(&F);
+}
+
 int main(int argc, char ** argv)
 {
 	setvbuf(stdout, NULL, _IOLBF, 0);
@@ -182,7 +307,7 @@ int main(int argc, char ** argv)
 	MPI_Comm_size(comm, &nranks);
 	if(argc < 2){ if(0 == rank) printf("usage: %s <refdir> [--sloppy 0|1|2] [--rdelta x] [--nrep n] [--verbosity v] [--physical]\n", argv[0]); MPI_Finalize(); return 1; }
 	const char * dir = argv[1];
-	int sloppy_code = 0, nrep = 1, verb = 1, physical = 0;
+	int sloppy_code = 0, nrep = 1, verb = 1, physical = 0, gauge_only = 0, no_gauge = 0;
 	double rdelta = 0.1;
 	for(int i = 2; i < argc; i++){
 		if(!strcmp(argv[i], "--sloppy") && i + 1 < argc) sloppy_code = atoi(argv[++i]);
@@ -190,6 +315,8 @@ int main(int argc, char ** argv)
 		else if(!strcmp(argv[i], "--nrep") && i + 1 < argc) nrep = atoi(argv[++i]);
 		else if(!strcmp(argv[i], "--verbosity") && i + 1 < argc) verb = atoi(argv[++i]);
 		else if(!strcmp(argv[i], "--physical")) physical = 1;
+		else if(!strcmp(argv[i], "--gauge-only")) gauge_only = 1;
+		else if(!strcmp(argv[i], "--no-gauge")) no_gauge = 1;
 		else die("unknown option", argv[i]);
 	}
 	const QudaPrecision sloppy = sloppy_code == 1 ? QUDA_SINGLE_PRECISION : sloppy_code == 2 ? QUDA_HALF_PRECISION : QUDA_DOUBLE_PRECISION;
@@ -222,6 +349,15 @@ int main(int argc, char ** argv)
 	if(0 == rank){
 		printf("quda_ref_check %s: global %dx%dx%dx%d in QUDA order (physical dirs %d %d %d %d), %d ranks split dim 3, sloppy %d\n",
 					 dir, Xg[0], Xg[1], Xg[2], Xg[3], lmap[0], lmap[1], lmap[2], lmap[3], nranks, (int) sloppy);
+	}
+
+	if(!no_gauge) check_gauge_force(dir, summary, nrep > 1 ? 10 * nrep : 10);
+	if(gauge_only){
+		if(0 == rank) printf("QUDA_REF_CHECK SUMMARY: %d checks, %d failed -> %s\n", nchecks, nfail, nfail ? "FAIL" : "PASS");
+		free(summary);
+		endQuda();
+		MPI_Finalize();
+		return nfail ? 1 : 0;
 	}
 
 	reffile V, chi, psi;

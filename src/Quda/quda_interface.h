@@ -72,6 +72,11 @@ void osp_quda_set_sloppy_precision(int code);
 // Returns 1 if the field was (re)loaded, 0 if QUDA already had it.
 int  osp_quda_load_gauge(const su3_soa * u, const double_soa * phases);
 void osp_quda_invalidate_gauge(void);
+// Pack u (no phases) into the shared QDP device buffer for other QUDA users (gauge MD, quda_gauge.c);
+// invalidates the solver's cached fermion field. Returns the host array of the 4 device pointers.
+void ** osp_quda_pack_thin_gauge(const su3_soa * u);
+// host address of the QDP buffer ([4][2][LOC_SIZEH][18] doubles, present on the device)
+double * osp_quda_qdp_gauge_buffer(void);
 // host copy of the QDP buffer last loaded ([4][2*LOC_SIZEH*18] doubles, QUDA parity order)
 const double * osp_quda_gauge_host_buffer(void);
 // saveGaugeQuda of the resident field into a host QDP buffer of the same size

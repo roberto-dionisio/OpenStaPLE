@@ -107,6 +107,11 @@ COMMIT_HASH=$(git rev-parse HEAD)
 
 # QUDA (optional): --with-quda=<install prefix> defines USE_QUDA, adds the include path and
 # links libquda (shared, with rpath). Without the option nothing changes.
+AC_ARG_WITH([quda-cuda],
+  [AS_HELP_STRING([--with-quda-cuda=DIR],[CUDA toolkit QUDA was built with (headers for src/Quda/quda_shim.cpp); default CUDA_HOME])],
+  [],[with_quda_cuda=""])
+AC_ARG_VAR([QUDA_CXX],[host C++ compiler QUDA was built with, for src/Quda/quda_shim.cpp (default g++)])
+AC_ARG_VAR([QUDA_SHIM_DEFS],[preprocessor definitions QUDA was built with (default: MPI, QUDA_PRECISION=14, QUDA_RECONSTRUCT=7, MILC+QDP interfaces)])
 AC_ARG_WITH([quda],
   [AS_HELP_STRING([--with-quda=PREFIX],[use the QUDA library installed in PREFIX for the multishift solver])],
   [],[with_quda=no])
@@ -130,11 +135,26 @@ then
   QUDA_LIBS="-L$QUDA_LIBDIR -Wl,-rpath,$QUDA_LIBDIR -lquda -Wl,--allow-shlib-undefined"
   AC_DEFINE_UNQUOTED(USE_QUDA, [[1]])
   CPPFLAGS="$CPPFLAGS $QUDA_CPPFLAGS"
-  LIBS="$QUDA_LIBS $LIBS"
+  # C++ shim into QUDA internals (src/Quda/quda_shim.cpp): compiled with QUDA's host compiler, QUDA's
+  # headers, the CUDA headers and the definitions QUDA was built with (they affect class layouts).
+  if test -z "$with_quda_cuda"; then with_quda_cuda="$CUDA_HOME"; fi
+  if test ! -f "$with_quda_cuda/include/cuda.h"
+  then
+    AC_MSG_ERROR([--with-quda-cuda=DIR (or CUDA_HOME): cuda.h of the CUDA toolkit QUDA was built with not found])
+  fi
+  if test -z "$QUDA_CXX"; then QUDA_CXX=g++; fi
+  if test -z "$QUDA_SHIM_DEFS"; then
+    QUDA_SHIM_DEFS="-DMPI_COMMS -DMULTI_GPU -DQUDA_PRECISION=14 -DQUDA_RECONSTRUCT=7 -DBUILD_MILC_INTERFACE -DBUILD_QDP_INTERFACE"
+  fi
+  QUDA_SHIM_CXXFLAGS="-std=c++20 -O2 -DUSE_QUDA=1 $QUDA_SHIM_DEFS -I$with_quda/include -I$with_quda/include/targets/cuda -I$with_quda_cuda/include"
+  QUDA_STDCXX_DIR=$(dirname $($QUDA_CXX -print-file-name=libstdc++.so))
+  AC_MSG_NOTICE([QUDA shim: $QUDA_CXX $QUDA_SHIM_CXXFLAGS; libstdc++ from $QUDA_STDCXX_DIR])
+  LIBS="$QUDA_LIBS -L$QUDA_STDCXX_DIR -Wl,-rpath,$QUDA_STDCXX_DIR -lstdc++ $LIBS"
 fi
 AM_CONDITIONAL([USE_QUDA], [test "x$with_quda" != "xno"])
 AC_SUBST([QUDA_CPPFLAGS])
 AC_SUBST([QUDA_LIBS])
+AC_SUBST([QUDA_SHIM_CXXFLAGS])
 
 AC_DEFINE_UNQUOTED(ACTION_TYPE, [[$ACTION_TYPE]])
 AC_DEFINE_UNQUOTED(NREPLICAS,   [[$NREPLICAS]])
