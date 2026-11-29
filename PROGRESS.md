@@ -32,7 +32,8 @@ Lead-owned handoff file. Newest session on top.
 - Solver, wip/quda-solver (`4b2f55e` + possible WIP commit): Phase 4.1. Σ′ from QUDA solves + shim outer
   product matches reference to 4-5e-13 (job 65530504); `QudaFermionForce` switch (default 0): 2-traj 24^4 dH
   vs OSP <= 8e-9 on 1 and 4 GPU (job 65530910); speed gain small so far (MD 37.28 -> 36.88 s on 1 GPU).
-  Pending gates: ipdot vs reference, DoRevTest (may be in a job started ~19:40; check squeue/§10).
+  DoRevTest with QudaFermionForce 1 PASSES (job 65531485: 2.4e-9/6.2e-9 vs 3.0e-9/7.8e-9 with 0); head `face662`.
+  Pending gate: ipdot vs reference (needs a driver converting reference conf/pseudofermions physical->logical layout).
   Next: phase/TA kernels, stout forward (STOUTStep) + chain rule. Plan/TODO: docs/QUDA_SOLVER.md §10.
 - Validator: R0 build matrix `tests/matrix/` WIP (6336de2 + WIP), not yet validated against itself.
 - Not merged into quda-port: 4.1 work (needs validator sign-off).
