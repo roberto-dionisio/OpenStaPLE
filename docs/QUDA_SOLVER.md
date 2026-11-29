@@ -400,8 +400,12 @@ unchanged. Job 65530910, 2 traj 24^4, double solves, dH QudaFermionForce 0 / 1: 
 -0.0190815558 / -0.0190815565; 4 GPU +0.0473907751 / +0.0473907671, -0.0350239077 / -0.0350239114
 (|Delta dH| <= 8e-9, gate 1e-8 PASS). MD time 37.28 -> 36.88 s (1 GPU), 14.93 -> 14.80 s (4 GPU).
 
+DoRevTest 1 (job 65531485, 24^4, 1 GPU, double solves, production residues): conf/momenta error
+3.03e-9 / 7.78e-9 (QudaFermionForce 0) vs 2.44e-9 / 6.24e-9 (1) — PASS (same level, solver-limited).
+
 TODO(next-session): ipdot element-wise vs `tests/reference` `fermion_force.osp` (1r/2r, <= 1e-12 relative)
-via a driver that runs fermion_force_soloopenacc with QudaFermionForce on the reference pseudofermions; DoRevTest;
+via a driver that runs fermion_force_soloopenacc with QudaFermionForce on the reference pseudofermions (needs the
+physical -> OSP logical layout conversion of the reference conf/pseudofermions; not started);
 then move phases + TA(U Sigma) to custom kernels on QUDA fields and the stout forward/chain rule (below).
 Original plan (docs/PHASE4_DESIGN.md §2.2 (ii), §2.4 stage 4.1):
 1. Keep the multishift solutions resident (`make_resident_solution`, quda.h:425) instead of copying X_i back.
@@ -432,6 +436,7 @@ Original plan (docs/PHASE4_DESIGN.md §2.2 (ii), §2.4 stage 4.1):
 
 | date (UTC) | job id | nodes | wall | purpose | result |
 |---|---|---|---|---|---|
+| 2026-11-29 19:39-19:42 | 65531485 | 1 (2 GPU used) | ~3:00 | DoRevTest QudaFermionForce 0 vs 1, 1 GPU | 3.0e-9/7.8e-9 vs 2.4e-9/6.2e-9, PASS |
 | 2026-11-29 19:34-19:38 | 65530910 | 1 (4 GPU) | 4:22 | Phase 4.1 WIP: 2 traj QudaFermionForce 0 vs 1, 1 and 4 GPU | dH equal to <= 8e-9 (§10) |
 | 2026-11-29 19:30-19:31 | 65530504 | 1 (4 GPU) | ~0:30 | Phase 4.1 WIP: Sigma' via QUDA oprod vs reference, L8 charged 1/2 ranks, L24 | PASS, 4e-13 relative (§10) |
 | 2026-11-29 16:24-16:34 | 65514217 | 1 (4 GPU) | 9:22 | Phase 3a re-run (Taylor link update): test (f) 1/4 ranks, trajectories QudaGaugeMD 0/1, DoRevTest | all PASS, §9 |
