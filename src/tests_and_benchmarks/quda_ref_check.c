@@ -23,6 +23,7 @@
 #include <sys/time.h>
 
 #include "../Quda/quda_params.h"
+#include "../Quda/quda_shim.h"
 #include "../../tests/reference/osp_ref_format.h"
 
 static int rank = 0, nranks = 1;
@@ -307,7 +308,7 @@ int main(int argc, char ** argv)
 	MPI_Comm_size(comm, &nranks);
 	if(argc < 2){ if(0 == rank) printf("usage: %s <refdir> [--sloppy 0|1|2] [--rdelta x] [--nrep n] [--verbosity v] [--physical]\n", argv[0]); MPI_Finalize(); return 1; }
 	const char * dir = argv[1];
-	int sloppy_code = 0, nrep = 1, verb = 1, physical = 0, gauge_only = 0, no_gauge = 0;
+	int sloppy_code = 0, nrep = 1, verb = 1, physical = 0, gauge_only = 0, no_gauge = 0, do_sigma = 0;
 	double rdelta = 0.1;
 	for(int i = 2; i < argc; i++){
 		if(!strcmp(argv[i], "--sloppy") && i + 1 < argc) sloppy_code = atoi(argv[++i]);
@@ -317,6 +318,7 @@ int main(int argc, char ** argv)
 		else if(!strcmp(argv[i], "--physical")) physical = 1;
 		else if(!strcmp(argv[i], "--gauge-only")) gauge_only = 1;
 		else if(!strcmp(argv[i], "--no-gauge")) no_gauge = 1;
+		else if(!strcmp(argv[i], "--sigma")) do_sigma = 1;
 		else die("unknown option", argv[i]);
 	}
 	const QudaPrecision sloppy = sloppy_code == 1 ? QUDA_SINGLE_PRECISION : sloppy_code == 2 ? QUDA_HALF_PRECISION : QUDA_DOUBLE_PRECISION;
@@ -482,6 +484,109 @@ int main(int argc, char ** argv)
 			for(int i = 0; i < ns; i++) free(hx[i]);
 		}
 	}
+	// Sigma' = sum_flav e^{i theta} O, O = sum_k sum_i a_i [x-outer products] of the MD multishift on the
+	// seeded pseudofermions (force_pseudofermions), via the resident solutions + ospq_shim_oprod_resident
+	if(do_sigma){
+		reffile SP, PF;
+		ref_read(&SP, dir, "sigma_prime");
+		ref_read(&PF, dir, "force_pseudofermions");
+		const size_t gs = (size_t) 4 * 2 * volh * 18;
+		double * sig = calloc(gs, sizeof(double));
+		double * opr = malloc(gs * sizeof(double));
+		void * optr[4];
+		for(int k = 0; k < 4; k++) optr[k] = (void *) (opr + (size_t) k * 2 * volh * 18);
+		const char * f2 = json_find(summary, "flavours");
+		while((f2 = strstr(f2, "{\"name\": \"")) != NULL){
+			f2 += strlen("{\"name\": \"");
+			char name[64]; int n = 0;
+			while(f2[n] && f2[n] != '"' && n < 63){ name[n] = f2[n]; n++; }
+			name[n] = 0;
+			const double mass = json_number(f2, "mass");
+			const int first = (int) json_number(f2, "first_ps"), nps = (int) json_number(f2, "pseudofermions");
+			char fname[128];
+			reffile th, ms;
+			snprintf(fname, sizeof(fname), "phases_%s", name); ref_read(&th, dir, fname);
+			build_gauge(gauge, &V, &th);
+			void * gptr[4];
+			for(int k = 0; k < 4; k++) gptr[k] = (void *) (gauge + (size_t) k * 2 * volh * 18);
+			QudaGaugeParam gp;
+			ospq_gauge_param(&gp, X, QUDA_DOUBLE_PRECISION);
+			loadGaugeQuda((void *) gptr, &gp);
+			snprintf(fname, sizeof(fname), "multishift_%s_md", name); ref_read(&ms, dir, fname);
+			double a[64], b[64];
+			const int ns = json_array(ms.meta, "b", b, 64);
+			json_array(ms.meta, "a", a, 64);
+			const double res = json_number(ms.meta, "target_rel_residual");
+			ref_free(&ms);
+			memset(opr, 0, gs * sizeof(double));
+			for(int k = 0; k < nps; k++){
+				build_vec(hchi, &PF, first + k, 1.0);
+				QudaInvertParam mp;
+				ospq_invert_param(&mp, mass, 0, QUDA_DOUBLE_PRECISION, rdelta, qverb);
+				mp.tol = res; mp.maxiter = 100000; mp.num_offset = ns;
+				mp.make_resident_solution = 1;
+				double complex * hx[QUDA_MAX_MULTI_SHIFT]; void * vx[QUDA_MAX_MULTI_SHIFT];
+				double coeff[QUDA_MAX_MULTI_SHIFT];
+				for(int i = 0; i < ns; i++){
+					hx[i] = malloc(vs * sizeof(double complex)); vx[i] = hx[i];
+					mp.offset[i] = 4.0 * (mass * mass + b[i]); mp.tol_offset[i] = res;
+					coeff[i] = 8.0 * a[i];
+				}
+				invertMultiShiftQuda(vx, (void *) hchi, &mp);
+				QudaGaugeParam op = gp; // host QDP output, accumulated across pseudofermions on the device side? no: per call
+				op.location = QUDA_CPU_FIELD_LOCATION;
+				double * tmp = malloc(gs * sizeof(double));
+				void * tptr[4];
+				for(int d = 0; d < 4; d++) tptr[d] = (void *) (tmp + (size_t) d * 2 * volh * 18);
+				ospq_shim_oprod_resident(tptr, &op, &mp, coeff, ns);
+				for(size_t e = 0; e < gs; e++) opr[e] += tmp[e];
+				free(tmp);
+				for(int i = 0; i < ns; i++) free(hx[i]);
+			}
+			// Sigma' += e^{i theta} O (multiply_backfield_times_force)
+			FOR_LOCAL_SITES {
+				const int l[4] = {l0, l1, l2, l3};
+				int p[4];
+				phys_coords(l, p);
+				const int par = (l0 + l1 + l2 + l3) & 1;
+				const long xcb = xcb_of(l);
+				const double * t = th.d + ospref_offset(&th.h, 0, p[0], p[1], p[2], p[3]);
+				for(int kk = 0; kk < 4; kk++){
+					const double complex ph = cos(t[lmap[kk]]) + I * sin(t[lmap[kk]]);
+					const size_t o = (size_t) kk * 2 * volh * 18 + ((size_t) par * volh + xcb) * 18;
+					for(int e = 0; e < 9; e++){
+						const double complex z = ph * (opr[o + 2*e] + I * opr[o + 2*e + 1]);
+						sig[o + 2*e] += creal(z); sig[o + 2*e + 1] += cimag(z);
+					}
+				}
+			}
+			ref_free(&th);
+		}
+		double num = 0, den = 0, mx = 0;
+		FOR_LOCAL_SITES {
+			const int l[4] = {l0, l1, l2, l3};
+			int p[4];
+			phys_coords(l, p);
+			const int par = (l0 + l1 + l2 + l3) & 1;
+			const long xcb = xcb_of(l);
+			const double * r = SP.d + ospref_offset(&SP.h, 0, p[0], p[1], p[2], p[3]);
+			for(int kk = 0; kk < 4; kk++){
+				const size_t o = (size_t) kk * 2 * volh * 18 + ((size_t) par * volh + xcb) * 18;
+				for(int e = 0; e < 18; e++){
+					const double d = sig[o + e] - r[lmap[kk] * 18 + e];
+					num += d * d; den += r[lmap[kk] * 18 + e] * r[lmap[kk] * 18 + e];
+					if(fabs(d) > mx) mx = fabs(d);
+				}
+			}
+		}
+		double g[2] = {num, den}, gg[2], gmx;
+		MPI_Allreduce(g, gg, 2, MPI_DOUBLE, MPI_SUM, comm);
+		MPI_Allreduce(&mx, &gmx, 1, MPI_DOUBLE, MPI_MAX, comm);
+		report("Sigma' (QUDA solves + oprod + phases) vs sigma_prime, relative L2", sqrt(gg[0] / gg[1]), 1e-9);
+		if(0 == rank) printf("  Sigma' max abs diff %.3e\n", gmx);
+		free(sig); free(opr); ref_free(&SP); ref_free(&PF);
+	}
+
 	if(0 == rank){
 		printf("\nQUDA time in multishift: %.3f s\n", t_quda);
 		printf("QUDA_REF_CHECK SUMMARY: %d checks, %d failed -> %s\n", nchecks, nfail, nfail ? "FAIL" : "PASS");

@@ -20,6 +20,13 @@ void ospq_shim_load_mom_device(void ** d_ptrs, QudaGaugeParam * param);
 void ospq_shim_save_mom_device(void ** d_ptrs, QudaGaugeParam * param);
 // free momResident
 void ospq_shim_free_mom(void);
+// Phase-free staggered outer product of the resident multishift solutions (Phase 4.1, WIP):
+// O_mu(x) += sum_i coeff[i] * [x_i(x+mu) x_i(x)^dag] with x_i = (x_e = solutionResident[i], x_o = D^Q_oe x_e),
+// computeStaggeredOprod (include/staggered_oprod.h); result (GL(3), recon 18) written to our QDP device
+// buffer d_oprod. With coeff[i] = 8 a_i (QUDA units x_e = X/4, x_o = h/2) this is OSP's O (QUDA_NOTES §4.1).
+// gparam: QDP device buffer description (X, double); iparam: the solver's invert parameters (dirac).
+void ospq_shim_oprod_resident(void ** d_oprod, QudaGaugeParam * gparam, QudaInvertParam * iparam,
+															const double * coeff, int n);
 #ifdef __cplusplus
 }
 #endif
