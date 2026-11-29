@@ -7,6 +7,7 @@
 #include <quda.h>
 #include <mpi.h>
 #include "./quda_params.h"
+#include "./quda_shim.h"
 
 #include <stdio.h>
 #include <stdlib.h>
@@ -95,6 +96,10 @@ static void osp_quda_atexit(void)
 	if(quda_initialized && !fin) osp_quda_finalize(); // endQuda, and MPI_Finalize if MPI was ours
 }
 static vec3_soa * chk = NULL;       // [2] device work vectors for the residual check
+static int keep_solutions = 0;      // Phase 4.1: keep the next multishift solutions resident
+static int last_order[MAX_APPROX_ORDER], last_n = 0;
+static double * oprod_h = NULL;     // QDP GL(3) buffer [4][2][VolCB][18] for the outer product (device)
+static void * oprod_ptr_d[4];
 
 static QudaVerbosity osp_quda_verbosity(void)
 {
@@ -176,6 +181,15 @@ void osp_quda_init(int device)
 	#pragma acc enter data copyin(gauge_h[0:OSPQ_GSIZE])
 	#pragma acc enter data copyin(stage[0:OSPQ_NSLOTS*OSPQ_VSIZE])
 	#pragma acc enter data copyin(chk[0:2])
+	if(posix_memalign((void **) &oprod_h, 128, OSPQ_GSIZE * sizeof(double))){
+		printf("MPI%02d - osp_quda_init: host allocation failed\n", devinfo.myrank);
+		MPI_Abort(MPI_COMM_WORLD, 1);
+	}
+	#pragma acc enter data create(oprod_h[0:OSPQ_GSIZE])
+	{
+		double * od = (double *) acc_deviceptr(oprod_h);
+		for(int mu = 0; mu < 4; mu++) oprod_ptr_d[mu] = (void *) (od + mu * OSPQ_GDIR);
+	}
 	stage_d = (d_complex *) acc_deviceptr(stage);
 	gauge_d = (double *) acc_deviceptr(gauge_h);
 	for(int mu = 0; mu < 4; mu++) gauge_ptr_d[mu] = (void *) (gauge_d + mu * OSPQ_GDIR);
@@ -449,6 +463,35 @@ void osp_quda_mat(vec3_soa * out, const vec3_soa * in, double mass)
 }
 
 // ---------------------------------------------------------------------------------------
+// Phase 4.1: outer products from resident solutions
+
+void osp_quda_set_keep_solutions(int keep){ keep_solutions = keep; }
+
+void osp_quda_oprod_accumulate(ferm_param * pars, const RationalApprox * approx, su3_soa * aux)
+{
+	QudaInvertParam ip;
+	set_invert_param(&ip, pars->ferm_mass);
+	double coeff[MAX_APPROX_ORDER];
+	for(int k = 0; k < last_n; k++) coeff[k] = 8.0 * approx->RA_a[last_order[k]]; // x_e = X/4, x_o = h/2
+	QudaGaugeParam gp;
+	set_gauge_param(&gp);
+	gp.location = QUDA_CUDA_FIELD_LOCATION;
+	gp.cpu_prec = QUDA_DOUBLE_PRECISION;
+	ospq_shim_oprod_resident(oprod_ptr_d, &gp, &ip, coeff, last_n);
+	// aux[2 mu + p] += O (all 9 entries) on the local slab, OSP parity p <-> QUDA parity OSPQ_QPAR(p)
+	#pragma acc parallel loop collapse(2) present(aux) present(oprod_h)
+	for(int dp = 0; dp < 8; dp++){
+		for(int i = 0; i < OSPQ_VOLH; i++){
+			const int mu = dp >> 1, q = OSPQ_QPAR(dp & 1), ih = i + OSPQ_HOFF;
+			const double * o = oprod_h + (((size_t) mu * 2 + q) * OSPQ_VOLH + i) * 18;
+			aux[dp].r0.c0[ih] += o[0] + I * o[1];   aux[dp].r0.c1[ih] += o[2] + I * o[3];   aux[dp].r0.c2[ih] += o[4] + I * o[5];
+			aux[dp].r1.c0[ih] += o[6] + I * o[7];   aux[dp].r1.c1[ih] += o[8] + I * o[9];   aux[dp].r1.c2[ih] += o[10] + I * o[11];
+			aux[dp].r2.c0[ih] += o[12] + I * o[13]; aux[dp].r2.c1[ih] += o[14] + I * o[15]; aux[dp].r2.c2[ih] += o[16] + I * o[17];
+		}
+	}
+}
+
+// ---------------------------------------------------------------------------------------
 // host-only variants
 
 int osp_quda_even_parity(void){ return OSPQ_QPAR(0); }
@@ -484,6 +527,7 @@ static int multishift_core(void ** hx, void * hb, double mass, int n, const doub
 	QudaInvertParam ip;
 	set_invert_param(&ip, mass);
 	set_locations(&ip, dev);
+	ip.make_resident_solution = keep_solutions;
 	ip.tol = res;
 	ip.maxiter = max_cg;
 	ip.num_offset = n;
@@ -577,6 +621,16 @@ int osp_quda_multishift(const su3_soa * u, ferm_param * pars, const RationalAppr
 	gettimeofday(&t2, NULL);
 
 	const double tw2 = wtime();
+	last_n = n;
+	for(int k = 0; k < n; k++) last_order[k] = order[k];
+	if(keep_solutions){ // solutions stay in QUDA (osp_quda_oprod_accumulate), out[] not written
+		*cg_return = iter;
+		multishift_invert_iterations += iter;
+		osp_quda_prof.ncalls++;
+		osp_quda_prof.iters += iter;
+		osp_quda_prof.solve += ts1 - ts0;
+		return INVERTER_SUCCESS;
+	}
 	for(int k = 0; k < n; k++) unpack_vec_dev(1 + k, &out[order[k]], 4.0, !dev); // X_i(OSP) = 4 x_k(QUDA)
 	const double tw3 = wtime();
 

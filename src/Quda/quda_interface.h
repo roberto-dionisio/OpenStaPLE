@@ -107,6 +107,12 @@ int osp_quda_multishift_host(d_complex ** x, const d_complex * b, double mass, i
 // QUDA parity of OSP's even sites (D3_HALO & 1)
 int osp_quda_even_parity(void);
 
+// Phase 4.1 (WIP): with keep = 1 the next osp_quda_multishift keeps its solutions resident in QUDA and does
+// NOT return them (out[] untouched, no residual recheck); osp_quda_oprod_accumulate then adds OSP's phase-free
+// outer product O (fermion_force_utilities.c:30-93) of those solutions with coefficients a_i to aux (gl3, device).
+void osp_quda_set_keep_solutions(int keep);
+void osp_quda_oprod_accumulate(ferm_param * pars, const RationalApprox * approx, su3_soa * aux);
+
 // Same contract as multishift_invert(): out[i] = (M_OSP[u] + RA_b[i])^-1 in, i < approx_order,
 // with valid fermion halos; adds the iterations to multishift_invert_iterations.
 // The residual of every shift is recomputed with OSP's operator (as multishift_invert does);

@@ -23,6 +23,9 @@
 #include "./su3_measurements.h"
 #include "./su3_utilities.h"
 #include "./inverter_wrappers.h"
+#ifdef USE_QUDA
+#include "../Quda/quda_interface.h"
+#endif
 
 // includes related to single precision acceleration
 // global variable used for convenience
@@ -252,16 +255,27 @@ void fermion_force_soloopenacc(__restrict su3_soa    * tconf_acc,
 #ifdef TIMING_FERMION_FORCE
 				const double ff_ts = ff_wtime();
 #endif
+#ifdef USE_QUDA
+				if(inverter_tricks.qudaFermionForce) osp_quda_set_keep_solutions(1);
+#endif
 				inverter_multishift_wrapper(ipt,&tfermion_parameters[iflav],
 																		&tfermion_parameters[iflav].approx_md,
 																		tferm_shiftmulti_acc, &ferm_in_acc[ifps+ips], res, max_cg,
 																		CONVERGENCE_NONCRITICAL);
+#ifdef USE_QUDA
+				if(inverter_tricks.qudaFermionForce) osp_quda_set_keep_solutions(0);
+#endif
 #ifdef TIMING_FERMION_FORCE
 				ff_solve += ff_wtime() - ff_ts;
 #endif
 			}
 #ifdef TIMING_FERMION_FORCE
 			const double ff_to = ff_wtime();
+#endif
+#ifdef USE_QUDA
+			if(inverter_tricks.qudaFermionForce)
+				osp_quda_oprod_accumulate(&tfermion_parameters[iflav], &tfermion_parameters[iflav].approx_md, taux_conf_acc);
+			else
 #endif
 			ker_openacc_compute_fermion_force(ipt.u, taux_conf_acc, tferm_shiftmulti_acc,
 																				ipt.loc_s, ipt.loc_h, &(tfermion_parameters[iflav]));
