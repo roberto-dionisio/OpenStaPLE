@@ -394,11 +394,16 @@ parity/phase conventions of QUDA_NOTES §4.1 are verified.**
 
 
 
-TODO(next-session): integrate into `fermion_force_soloopenacc` behind `QudaFermionForce` (default 0, not yet added):
-interface multishift with `make_resident_solution = 1`; per pseudofermion `ospq_shim_oprod_resident` into the
-device QDP buffer, an OpenACC kernel accumulating it into `taux_conf_acc` (gl3, local slab, OSPQ_QPAR parity map) in
-place of `ker_openacc_compute_fermion_force`; keep `multiply_backfield_times_force` + chain rule in OSP; then the
-custom phase/TA kernels below. Gates as in step 4. Original plan (docs/PHASE4_DESIGN.md §2.2 (ii), §2.4 stage 4.1):
+`QudaFermionForce` (default 0, commit 9d79ca6): force solves keep their solutions resident (no X_i copy-back,
+no recheck), `osp_quda_oprod_accumulate` adds O via the shim into `taux_conf_acc`; OSP phases + stout chain rule
+unchanged. Job 65530910, 2 traj 24^4, double solves, dH QudaFermionForce 0 / 1: 1 GPU +0.0245607747 / +0.0245607777,
+-0.0190815558 / -0.0190815565; 4 GPU +0.0473907751 / +0.0473907671, -0.0350239077 / -0.0350239114
+(|Delta dH| <= 8e-9, gate 1e-8 PASS). MD time 37.28 -> 36.88 s (1 GPU), 14.93 -> 14.80 s (4 GPU).
+
+TODO(next-session): ipdot element-wise vs `tests/reference` `fermion_force.osp` (1r/2r, <= 1e-12 relative)
+via a driver that runs fermion_force_soloopenacc with QudaFermionForce on the reference pseudofermions; DoRevTest;
+then move phases + TA(U Sigma) to custom kernels on QUDA fields and the stout forward/chain rule (below).
+Original plan (docs/PHASE4_DESIGN.md §2.2 (ii), §2.4 stage 4.1):
 1. Keep the multishift solutions resident (`make_resident_solution`, quda.h:425) instead of copying X_i back.
 2. Shim (quda_shim.cpp, compiled with QUDA headers; CUDA kernels need nvcc -> add a small `quda_force.cu`
    built with $CUDA_HOME/bin/nvcc and QUDA's flags, or use QUDA's `computeStaggeredOprod`
@@ -427,6 +432,7 @@ custom phase/TA kernels below. Gates as in step 4. Original plan (docs/PHASE4_DE
 
 | date (UTC) | job id | nodes | wall | purpose | result |
 |---|---|---|---|---|---|
+| 2026-11-29 19:34-19:38 | 65530910 | 1 (4 GPU) | 4:22 | Phase 4.1 WIP: 2 traj QudaFermionForce 0 vs 1, 1 and 4 GPU | dH equal to <= 8e-9 (§10) |
 | 2026-11-29 19:30-19:31 | 65530504 | 1 (4 GPU) | ~0:30 | Phase 4.1 WIP: Sigma' via QUDA oprod vs reference, L8 charged 1/2 ranks, L24 | PASS, 4e-13 relative (§10) |
 | 2026-11-29 16:24-16:34 | 65514217 | 1 (4 GPU) | 9:22 | Phase 3a re-run (Taylor link update): test (f) 1/4 ranks, trajectories QudaGaugeMD 0/1, DoRevTest | all PASS, §9 |
 | 2026-11-28 18:17-18:26 | 65437974 | 1 (4 GPU) | 9:14 | Phase 3a first run (expsu3): test (f), trajectories, DoRevTest | links 1e-11 vs OSP -> Taylor switch |
