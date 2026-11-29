@@ -370,10 +370,17 @@ Results so far:
 - One G(eps/2) vs OSP: links differ 8e-12..1.8e-11 with QUDA's "exact" expsu3 (eigen-decomposition, loses precision
   for small dt P). Switched to the 8th-order Taylor update (exact = 0, commit after 7eb6488) — NOT yet re-run.
 
-TODO(next-session): run `scripts/quda_solver/job_p3a.sh` again with the Taylor build (builds quda_r1/quda_r4 are
-up to date): expect test (f) link diff ~1e-14 (threshold 1e-12); then trajectories QudaGaugeMD 0/1 and DoRevTest
-with double solves at tight residue (run dirs `runs/quda_solver/revt_r1_g{0,1}` prepared; they need REMEZ files for
-residue 1e-11 — generate with rgen or keep production residues). Then report 3a and start 3b (recon-13).
+Re-run with the Taylor update (job 65514217, 2026-11-29 16:24-16:34 UTC, commit 7dcd2b3), all PASS:
+- quda_solver_test (f), conf_r1 / rnd_r1 (charged) / conf_r4: force vs calc_ipdot_gauge 3.6e-15; one G(eps/2)
+  vs OSP: links 9.6e-16 / 5.9e-16 / 1.2e-15, momenta 3.1e-15 (was 1e-11 links with expsu3). G wall time 1 GPU:
+  OSP 0.204 s, QUDA 0.061 s.
+- 3 production traj (single sloppy), QudaGaugeMD 0 -> 1: 1 GPU 30.92 -> 27.62 s/traj, 4 GPU 14.84 -> 14.24;
+  dH +0.024607/-0.019033/-0.008836 vs +0.024608/-0.019027/-0.008834 (1 GPU), 4 GPU equal to <= 1e-6.
+- DoRevTest 1 (1 GPU, single sloppy, production residues): conf/mom error 8.82e-7/1.94e-6 (0) vs 8.66e-7/1.91e-6 (1).
+
+TODO(next-session): (1) report 3a to the lead for validator check (reference forces: job 65437482; above);
+(2) optional tight-tolerance DoRevTest (dirs `runs/quda_solver/revt_r1_g{0,1}`, need REMEZ files for residue
+1e-11); (3) start 3b (recon-13 for neutral flavours, §8d).
 
 ## 7. Open problems
 
@@ -391,6 +398,9 @@ residue 1e-11 — generate with rgen or keep production residues). Then report 3
 
 | date (UTC) | job id | nodes | wall | purpose | result |
 |---|---|---|---|---|---|
+| 2026-11-29 16:24-16:34 | 65514217 | 1 (4 GPU) | 9:22 | Phase 3a re-run (Taylor link update): test (f) 1/4 ranks, trajectories QudaGaugeMD 0/1, DoRevTest | all PASS, §9 |
+| 2026-11-28 18:17-18:26 | 65437974 | 1 (4 GPU) | 9:14 | Phase 3a first run (expsu3): test (f), trajectories, DoRevTest | links 1e-11 vs OSP -> Taylor switch |
+| 2026-11-28 18:09-18:10 | 65437482 | 1 (4 GPU) | ~1:00 | QUDA gauge force vs reference data, timings | all PASS, §9 |
 | 2026-11-28 17:48-18:03 | 65436017 | 1 (4 GPU) | 15:00 | final 2.2: solver tests after merge; trajectories OSP / QUDA double / single / single-no-recheck, 1 and 4 GPU | tests PASS; §8c |
 | 2026-11-28 17:48-17:49 | 65436033 | 1 (4 GPU) | 1:19 | QUDA staggered_invert_test multishift recon 18/12/8 × double/single/half, 1 and 4 GPU | recon 18 timed; 12/8 not instantiated for naive staggered (abort) |
 | 2026-11-28 17:50-17:52 | 65436138 | 1 (4 GPU) | 1:43 | same with recon 13/9 (and 18/13, 18/9 pairs) | §8d |
