@@ -2,6 +2,15 @@ ActionParameters
 Beta                          3.750               #(double)
 StoutSteps                    2                   #(int)
 StoutRho                      1.500000e-01        #(double)
+HexSmearing                   0                   #(int)
+#Set HexSmearing to 1 to smear the fermion links with StoutSteps HEX steps instead of stout ones (StoutRho is then unused).
+#4HEX action: StoutSteps 4, HexSmearing 1, HexRho = 0.22 0.15 0.12, and ACTION_TYPE DBW2 in geom_defines.txt
+
+HexRho1                       2.200000e-01        #(double)
+#HEX stout weights per staple, HexRho1/2/3 = inner (1 staple direction), middle (2), outer (3) level.
+
+HexRho2                       1.500000e-01        #(double)
+HexRho3                       1.200000e-01        #(double)
 TopoAct                       0                   #(int)
 #Set TopoAct to 1 to enable multicanonical topological potential
 

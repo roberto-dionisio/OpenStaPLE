@@ -36,17 +36,23 @@
 // treat the gauge type action as a preprocessor enumeration
 #define TLSM 0
 #define WILSON 1
+#define DBW2 2
 
 #ifndef ACTION_TYPE
-#error "ACTION_TYPE must be specified in geom_defines (either TLSM or WILSON)"
+#error "ACTION_TYPE must be specified in geom_defines (TLSM, WILSON or DBW2)"
 #endif
 
 #if ACTION_TYPE==TLSM
 #define GAUGE_ACT_TLSM
 #elif ACTION_TYPE==WILSON
 #define GAUGE_ACT_WILSON
+#elif ACTION_TYPE==DBW2
+// DBW2 differs from the tree level Symanzik action only in the coefficient
+// of the 1x2 rectangles, so it uses the same code (GAUGE_ACT_TLSM)
+#define GAUGE_ACT_TLSM
+#define GAUGE_ACT_DBW2
 #else
-#error "Invalid GAUGE_TYPE. It must be specified in geom_defines as either TLSM or WILSON."
+#error "Invalid GAUGE_TYPE. It must be specified in geom_defines as either TLSM, WILSON or DBW2."
 #endif
 
 #ifdef NREPLICAS 
@@ -69,11 +75,20 @@
 
 
 #ifdef GAUGE_ACT_TLSM
-#define GAUGE_ACTION   1     // 0 --> Wilson; 1 --> tree level Symanzik
+#define GAUGE_ACTION   1     // 0 --> Wilson; 1 --> tree level Symanzik (or DBW2)
+#ifdef GAUGE_ACT_DBW2
+// DBW2 [QCD-TARO, hep-lat/9911033; Takaishi, PRD 54 (1996) 1050]:
+// c1 = -1.4088, c0 = 1 - 8*c1
+#define C_ONE          (-1.4088)
+#define C_ONEF          (-1.4088f)
+#define C_ZERO         (1.0-8.0*C_ONE)
+#define C_ZEROF         (1.0f-8.0f*C_ONEF)
+#else
 #define C_ZERO         (5.0*ONE_BY_THREE)
 #define C_ZEROF         (5.0f*ONE_BY_THREEF)
 #define C_ONE          (-0.25*ONE_BY_THREE)
 #define C_ONEF          (-0.25f*ONE_BY_THREEF)
+#endif
 #define PLAQ_EXTENT    2
 #endif
 

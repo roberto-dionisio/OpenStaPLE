@@ -183,3 +183,6 @@ How to create it:
 cd doc
 pdflatex general_guide.tex
 ```
+
+4HEX/DBW2 actions, the nvhpc 24.5 + HPC-X build and running on Leonardo (with an example job script and a 4HEX
+2+1+1 input): `doc/new_features_leonardo.md`. Fermion gradient-flow measurements: `doc/fermion_flow_meas.md`.

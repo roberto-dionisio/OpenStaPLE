@@ -436,16 +436,16 @@ double calc_S_Wilson_defect(__restrict const su3_soa * const u,
 					parity = (d0+d1+d2+d3) % 2;
 
 					// impose periodic boundary conditions
-					if(d1==-1){parity = (d0+d2+d3) % 2; idxh=nnm_openacc[snum_acc(d0,0,d2,d3)][1][parity];parity=!parity;}
-					if(d2==-1){parity = (d0+d1+d3) % 2; idxh=nnm_openacc[snum_acc(d0,d1,0,d3)][2][parity];parity=!parity;}
-					if(d0==-1){parity = (d3+d1+d2) % 2; idxh=nnm_openacc[snum_acc(0,d1,d2,d3)][0][parity];parity=!parity;}
-					if(d3==-1){parity = (d0+d1+d2) % 2; idxh=nnm_openacc[snum_acc(d0,d1,d2,0)][3][parity];parity=!parity;}
+					if(d1==-1){parity = (d0+d2+d3) % 2; idxh=nnm_openacc[snum_acc(d0,0,d2,d3)][1][parity];parity=(1-parity);}
+					if(d2==-1){parity = (d0+d1+d3) % 2; idxh=nnm_openacc[snum_acc(d0,d1,0,d3)][2][parity];parity=(1-parity);}
+					if(d0==-1){parity = (d3+d1+d2) % 2; idxh=nnm_openacc[snum_acc(0,d1,d2,d3)][0][parity];parity=(1-parity);}
+					if(d3==-1){parity = (d0+d1+d2) % 2; idxh=nnm_openacc[snum_acc(d0,d1,d2,0)][3][parity];parity=(1-parity);}
                 
 					dir_muA = 2*mu +  parity;
-					dir_muC = 2*mu + !parity;
+					dir_muC = 2*mu + (1-parity);
 					idxpmu = nnp_openacc[idxh][mu][parity]; // r+mu
                 
-					dir_nuB = 2*nu + !parity;
+					dir_nuB = 2*nu + (1-parity);
 					dir_nuD = 2*nu +  parity;
 					idxpnu = nnp_openacc[idxh][nu][parity]; // r+nu
                 
@@ -543,20 +543,20 @@ double calc_S_Symanzik_defect(__restrict const su3_soa * const u,
 					idxh = snum_acc(d0,d1,d2,d3);
 					parity = (d0+d1+d2+d3) % 2; 
 
-					if(d1==-1){parity = (d0+d2+d3) % 2; idxh=nnm_openacc[snum_acc(d0,0,d2,d3)][1][parity];parity=!parity;}
-					if(d2==-1){parity = (d0+d1+d3) % 2; idxh=nnm_openacc[snum_acc(d0,d1,0,d3)][2][parity];parity=!parity;}
-					if(d0==-1){parity = (d3+d1+d2) % 2; idxh=nnm_openacc[snum_acc(0,d1,d2,d3)][0][parity];parity=!parity;}
-					if(d3==-1){parity = (d0+d1+d2) % 2; idxh=nnm_openacc[snum_acc(d0,d1,d2,0)][3][parity];parity=!parity;}
+					if(d1==-1){parity = (d0+d2+d3) % 2; idxh=nnm_openacc[snum_acc(d0,0,d2,d3)][1][parity];parity=(1-parity);}
+					if(d2==-1){parity = (d0+d1+d3) % 2; idxh=nnm_openacc[snum_acc(d0,d1,0,d3)][2][parity];parity=(1-parity);}
+					if(d0==-1){parity = (d3+d1+d2) % 2; idxh=nnm_openacc[snum_acc(0,d1,d2,d3)][0][parity];parity=(1-parity);}
+					if(d3==-1){parity = (d0+d1+d2) % 2; idxh=nnm_openacc[snum_acc(d0,d1,d2,0)][3][parity];parity=(1-parity);}
 
 					dir_muA = 2*mu +  parity;
-					dir_muB = 2*mu + !parity;
+					dir_muB = 2*mu + (1-parity);
 					dir_nuC = 2*nu +  parity;
 					dir_muD = 2*mu +  parity;
-					dir_muE = 2*mu + !parity;
+					dir_muE = 2*mu + (1-parity);
 					dir_nuF = 2*nu +  parity;
 					idxpmu = nnp_openacc[idxh][mu][parity]; // r+mu
-					idxpmupmu = nnp_openacc[idxpmu][mu][!parity]; // r+2mu
-					idxpmupnu = nnp_openacc[idxpmu][nu][!parity];// r+mu+nu
+					idxpmupmu = nnp_openacc[idxpmu][mu][(1-parity)]; // r+2mu
+					idxpmupnu = nnp_openacc[idxpmu][nu][(1-parity)];// r+mu+nu
 					idxpnu = nnp_openacc[idxh][nu][parity]; // r+nu
 
 					//       r+nu r+mu+nu r+2mu+nu
@@ -627,27 +627,27 @@ double calc_S_Symanzik_defect(__restrict const su3_soa * const u,
 					idxh = snum_acc(d0,d1,d2,d3);
 					parity = (d0+d1+d2+d3) % 2;
 
-					if(d1==-1){parity = (d0+d2+d3) % 2; idxh=nnm_openacc[snum_acc(d0,0,d2,d3)][1][parity];parity=!parity;}
-					if(d2==-1){parity = (d0+d1+d3) % 2; idxh=nnm_openacc[snum_acc(d0,d1,0,d3)][2][parity];parity=!parity;}
-					if(d0==-1){parity = (d3+d1+d2) % 2; idxh=nnm_openacc[snum_acc(0,d1,d2,d3)][0][parity];parity=!parity;}
-					if(d3==-1){parity = (d0+d1+d2) % 2; idxh=nnm_openacc[snum_acc(d0,d1,d2,0)][3][parity];parity=!parity;}
+					if(d1==-1){parity = (d0+d2+d3) % 2; idxh=nnm_openacc[snum_acc(d0,0,d2,d3)][1][parity];parity=(1-parity);}
+					if(d2==-1){parity = (d0+d1+d3) % 2; idxh=nnm_openacc[snum_acc(d0,d1,0,d3)][2][parity];parity=(1-parity);}
+					if(d0==-1){parity = (d3+d1+d2) % 2; idxh=nnm_openacc[snum_acc(0,d1,d2,d3)][0][parity];parity=(1-parity);}
+					if(d3==-1){parity = (d0+d1+d2) % 2; idxh=nnm_openacc[snum_acc(d0,d1,d2,0)][3][parity];parity=(1-parity);}
 					int idxh1;
-					if(d1==-2){parity = (d0+d2+d3) % 2; idxh1=nnm_openacc[snum_acc(d0,0,d2,d3)][1][parity];idxh=nnm_openacc[idxh1][1][!parity]; }
-					if(d2==-2){parity = (d0+d1+d3) % 2; idxh1=nnm_openacc[snum_acc(d0,d1,0,d3)][2][parity];idxh=nnm_openacc[idxh1][2][!parity];}
-					if(d0==-2){parity = (d3+d1+d2) % 2; idxh1=nnm_openacc[snum_acc(0,d1,d2,d3)][0][parity];idxh=nnm_openacc[idxh1][0][!parity];}
-					if(d3==-2){parity = (d0+d1+d2) % 2; idxh1=nnm_openacc[snum_acc(d0,d1,d2,0)][3][parity];idxh=nnm_openacc[idxh1][3][!parity]; }
+					if(d1==-2){parity = (d0+d2+d3) % 2; idxh1=nnm_openacc[snum_acc(d0,0,d2,d3)][1][parity];idxh=nnm_openacc[idxh1][1][(1-parity)]; }
+					if(d2==-2){parity = (d0+d1+d3) % 2; idxh1=nnm_openacc[snum_acc(d0,d1,0,d3)][2][parity];idxh=nnm_openacc[idxh1][2][(1-parity)];}
+					if(d0==-2){parity = (d3+d1+d2) % 2; idxh1=nnm_openacc[snum_acc(0,d1,d2,d3)][0][parity];idxh=nnm_openacc[idxh1][0][(1-parity)];}
+					if(d3==-2){parity = (d0+d1+d2) % 2; idxh1=nnm_openacc[snum_acc(d0,d1,d2,0)][3][parity];idxh=nnm_openacc[idxh1][3][(1-parity)]; }
 
 					dir_muA = 2*mu +  parity;
-					dir_nuB = 2*nu + !parity;
+					dir_nuB = 2*nu + (1-parity);
 					dir_nuC = 2*nu +  parity;
 					dir_muD = 2*mu +  parity;
-					dir_nuE = 2*nu + !parity;
+					dir_nuE = 2*nu + (1-parity);
 					dir_nuF = 2*nu +  parity;
 
 					idxpmu = nnp_openacc[idxh][mu][parity];       // r+mu
-					idxpmupnu = nnp_openacc[idxpmu][nu][!parity]; // r+mu+nu
+					idxpmupnu = nnp_openacc[idxpmu][nu][(1-parity)]; // r+mu+nu
 					idxpnu = nnp_openacc[idxh][nu][parity];       // r+nu
-					idxpnupnu = nnp_openacc[idxpnu][nu][!parity]; // r+nu+nu
+					idxpnupnu = nnp_openacc[idxpnu][nu][(1-parity)]; // r+nu+nu
                         
 					//            (D)
 					//    r+2nu +<---+ r+mu+2nu
@@ -993,7 +993,110 @@ void manage_replica_swaps(
     }
 }
 
-    
+
+// ---------------------------------------------------------------------------
+// Fisher metric of the c(r) ladder
+//
+// The swap acceptance between neighbouring couplings is controlled by the
+// Fisher information g(c) = Var_c( dS/dc ), S being the action the swap uses
+// (the defect part of the gauge action, see calc_S_soloopenacc_defect). With
+// replicas spaced uniformly in the thermodynamic length Lambda = int sqrt(g) dc
+// every pair has the same acceptance, erfc( Lambda / (2 (Nrep-1)) ).
+//
+// On a fixed configuration S(c) is a quadratic polynomial in c: every loop
+// weight K is a product of link factors, c on the defect links and 1 elsewhere,
+// and no plaquette or rectangle crosses more than two defect links. Central
+// differences are therefore exact for any step h:
+//   S'(c)  = [S(c+h) - S(c-h)] / (2h)
+//   S''(c) = [S(c+h) + S(c-h) - 2 S(c)] / h^2
+// and (S', S'') at the replica's own coupling give S at *any* coupling, so the
+// analysis can rebuild the exact swap Delta S of every neighbouring pair.
+//
+// One line per call is appended to defect_dSdc.dat by the world master:
+//   conf_id  dS/dc[lab 0 .. Nrep-1]  d2S/dc2[lab 0 .. Nrep-1]
+// with S the physical action (S = -calc_S_soloopenacc_defect). A header with
+// the couplings is written once per run, so restarts with a new ladder are
+// told apart. Analysis: pt_scaling/analysis/tune_ladder.py.
+//
+// The measurement draws no random numbers and restores K exactly, so the
+// Markov chain is unchanged. Set OPENSTAPLE_DSDC_EVERY=N to measure every N
+// calls only (0 switches it off).
+// ---------------------------------------------------------------------------
+
+#define DSDC_FILE_NAME "defect_dSdc.dat"
+#define DSDC_STEP_H 0.5
+
+static void set_defect_coupling(su3_soa * tconf_acc, double c_r,
+                                defect_info * def, rep_info * hpt_params){
+  // defect_info_config=1: K only, the swap bounding boxes in def are kept
+  init_k(tconf_acc,c_r,hpt_params->defect_boundary,hpt_params->defect_coordinates,def,1);
+  #pragma acc update device(tconf_acc[0:8])
+}
+
+void measure_defect_action_derivatives(
+                    su3_soa * tconf_acc,
+                    __restrict su3_soa * const loc_plaq,
+                    dcomplex_soa * const tr_local_plaqs,
+                    defect_info * def,
+                    rep_info * hpt_params,
+                    int conf_id){
+  static int every = -1;
+  static int ncalls = 0;
+  static int header_written = 0;
+
+  if(every < 0){
+    const char *env = getenv("OPENSTAPLE_DSDC_EVERY");
+    every = (env != NULL)? atoi(env) : 1;
+    if(every < 0) every = 0;
+    if(0==devinfo.myrank_world)
+      printf("Defect dS/dc measurement (%s): %s every %d update(s)\n",
+             DSDC_FILE_NAME, every? "on" : "off", every);
+  }
+  if(0==every || (ncalls++ % every) != 0) return;
+
+  const double h = DSDC_STEP_H;
+  const double c_r = hpt_params->cr_vec[hpt_params->label[devinfo.replica_idx]];
+  double S_0[NREPLICAS], S_p[NREPLICAS], S_m[NREPLICAS];
+  for(int lab=0; lab<NREPLICAS; ++lab){ S_0[lab]=0.0; S_p[lab]=0.0; S_m[lab]=0.0; }
+
+  // the host copy of tconf_acc must be current (perform_replica_step syncs it),
+  // since set_defect_coupling pushes links and K back to the device
+  compute_S_of_replicas(tconf_acc, loc_plaq, tr_local_plaqs, def, S_0);
+  set_defect_coupling(tconf_acc, c_r + h, def, hpt_params);
+  compute_S_of_replicas(tconf_acc, loc_plaq, tr_local_plaqs, def, S_p);
+  set_defect_coupling(tconf_acc, c_r - h, def, hpt_params);
+  compute_S_of_replicas(tconf_acc, loc_plaq, tr_local_plaqs, def, S_m);
+  set_defect_coupling(tconf_acc, c_r, def, hpt_params); // restore
+
+  if(0==devinfo.myrank_world){
+    FILE *fp = fopen(DSDC_FILE_NAME, "a");
+    if(fp == NULL){
+      printf("WARNING: cannot open %s, dS/dc not written\n", DSDC_FILE_NAME);
+      return;
+    }
+    if(!header_written){
+      fprintf(fp, "# dS/dc and d2S/dc2 of the defect swap action per coupling label, exact central differences (h=%g)\n", h);
+      fprintf(fp, "# nrep=%d defect_boundary=%d defect_size=%d %d %d\n", NREPLICAS,
+              hpt_params->defect_boundary, hpt_params->defect_coordinates[0],
+              hpt_params->defect_coordinates[1], hpt_params->defect_coordinates[2]);
+      fprintf(fp, "# replica_couplings:");
+      for(int lab=0; lab<NREPLICAS; ++lab) fprintf(fp, " %.10lf", hpt_params->cr_vec[lab]);
+      fprintf(fp, "\n# columns: conf_id  dSdc_lab0 .. dSdc_lab%d  d2Sdc2_lab0 .. d2Sdc2_lab%d\n",
+              NREPLICAS-1, NREPLICAS-1);
+      header_written = 1;
+    }
+    fprintf(fp, "%d", conf_id);
+    // S_code = -S_phys, see the definition of Delta_S_SWAP in manage_replica_swaps
+    for(int lab=0; lab<NREPLICAS; ++lab)
+      fprintf(fp, " %.15lg", -(S_p[lab] - S_m[lab]) / (2.0*h));
+    for(int lab=0; lab<NREPLICAS; ++lab)
+      fprintf(fp, " %.15lg", -(S_p[lab] + S_m[lab] - 2.0*S_0[lab]) / (h*h));
+    fprintf(fp, "\n");
+    fclose(fp);
+  }
+}
+
+
 void trasl_conf( __restrict const su3_soa *  const tconf_acc,
 								 __restrict const su3_soa *  const taux_conf){
     

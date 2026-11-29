@@ -1,0 +1,150 @@
+# 4HEX (DBW2 gauge action + 4 HEX steps) staggered, n_f = 2+1+1, on the line of constant physics.
+# beta 0.7290 -> a = 0.107 fm (Borsanyi et al., arXiv:2312.07528; masses from Adam et al., arXiv:2507.13254).
+# Build with ACTION_TYPE DBW2 and the geometry below (here 32^3x64 on 4 ranks: LOC_N3 16, NRANKS_D3 4).
+# NmdSteps/GaugeSubSteps are a starting point: tune them for 70-80% acceptance at your volume and masses.
+# Not a physical-point volume: m_pi L ~ 2.3 here; m_pi L >= 4 needs L >= 56 at this beta.
+ActionParameters
+Beta                          0.7290
+StoutSteps                    4
+StoutRho                      0.125
+HexSmearing                   1
+HexRho1                       0.22
+HexRho2                       0.15
+HexRho3                       0.12
+TopoAct                       0
+Barrier                       3.000000e+00
+Width                         5.000000e-02
+TopoPath                      ToPotential
+TopoStoutSteps                10
+TopoRho                       0.1
+
+FlavourParameters
+Mass                          0.00206205
+Degeneracy                    2
+PseudoFermions                2
+Name                          light
+Charge                        0
+MuOverPiT                     0
+
+FlavourParameters
+Mass                          0.0569745
+Degeneracy                    1
+PseudoFermions                1
+Name                          strange
+Charge                        0
+MuOverPiT                     0
+
+FlavourParameters
+Mass                          0.675148
+Degeneracy                    1
+PseudoFermions                1
+Name                          charm
+Charge                        0
+MuOverPiT                     0
+
+BackgroundFieldParameters
+ex                            0.0
+ey                            0.0
+ez                            0.0
+bx                            0.0
+by                            0.0
+bz                            0.0
+
+MDParameters
+NmdSteps                      15
+GaugeSubSteps                 6
+TrajLength                    1.0
+residue_metro                 1.0e-9
+ExpMaxEigenvalue              5.5
+SinglePrecMD                  0
+residue_md                    1.0e-7
+MaxCGIterations               30000
+recycleInvsForce              0
+extrapolateInvsForce          0
+
+MontecarloParameters
+Ntraj                         1000
+ThermNtraj                    0
+StoreConfInterval             10
+SaveConfInterval              1
+StoreConfName                 stored_conf
+SaveConfName                  save_conf
+MaxConfIdIter                 30000
+RandGenStatusFilename         rgstatus.bin
+MaxRunTimeS                   84000
+Seed                          12345
+EpsGen                        0.0
+JarzynskiMode                 0
+StatusFileName                program_status.txt
+
+GaugeMeasuresSettings
+GaugeOutfilename              gauge_obs
+
+FermionMeasuresSettings
+FermionicOutfilename          ferm_obs
+MeasEvery                     100000000
+SingleInvNVectors             4
+DoubleInvNVectorsChiral       2
+DoubleInvNVectorsQuarkNumber  2
+PrintPlaqAndRect              1
+
+TopoMeasuresSettings
+MeasCool                      0
+PathCool                      TopoCool
+CoolMeasSteps                 120
+CoolMeasInterval              10
+CoolMeasEach                  1
+MeasStout                     0
+PathStout                     TopoStout
+MeasStoutRho                  0.1
+StoutMeasSteps                10
+StoutMeasInterval             1
+StoutMeasEach                 1
+
+DeviceSettings
+device_choice                 0
+AsyncFermionComms             1
+AsyncGaugeComms               1
+NProcPerNode                  4     # ranks per node (4 GPUs on a Leonardo Booster node)
+NRanks                        4     # = NRANKS_D3 of the build
+
+Geometry
+nx                            32
+ny                            32
+nz                            32
+nt                            64
+xmap                          0
+ymap                          1
+zmap                          2
+tmap                          3
+
+DebugSettings
+UseILDG                       1
+VerbosityLv                   1
+SaveAllAtEnd                  1
+PrintBackFieldDbgInfo         0
+SaveDiagnostics               0
+DoRevTest                     0
+DoNoRandomTest                0
+RngFakenessLevel              0
+MDDbgPrintMaxCount            0
+SaveDiagnosticsFilename       md_diagnostics.dat
+PrintDiagInfoEvery            1
+
+InverterTricks
+singlePInvAccelMultiInv       0
+useMixedPrecision             1
+restartingEvery               10000
+mixedPrecisionDelta           0.1
+
+TestSettings
+DeoDoeIterations              10
+MultiShiftInverterRepetitions 20
+FakeShift                     1.0e-12
+BenchmarkMode                 0
+SaveResults                   0
+
+AcceptancesMeasuresSettings
+Hmc_file_name    hmc_acc.dat
+Swap_file_name   swap_acc.dat
+Label_file_name  label_path.dat

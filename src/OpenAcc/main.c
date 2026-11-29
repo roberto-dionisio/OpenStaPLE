@@ -63,6 +63,7 @@
 #include "./rectangles.h"
 #include "./sp_alloc_vars.h"
 #include "./stouting.h"
+#include "./hex_smearing.h"
 #include "./struct_c_def.h"
 #include "./su3_measurements.h"
 #include "./su3_utilities.h"
@@ -306,6 +307,9 @@ void perform_replica_step(){
         // conf swap
         if (0==devinfo.myrank_world) {printf("CONF SWAP PROPOSED\n");}
         #pragma acc update host(conf_acc[0:alloc_info.conf_acc_size])
+        // Fisher-metric data for ladder tuning; conf_id_iter+1 matches the
+        // row index of swap_acc.dat and label_path.dat
+        measure_defect_action_derivatives(conf_acc, aux_conf_acc, local_sums, &def_info, rep, conf_id_iter+1);
         manage_replica_swaps(conf_acc, aux_conf_acc, local_sums, &def_info, &(r_utils->swap_number),r_utils->all_swap_vector,r_utils->acceptance_vector,rep);
 
         if (0==devinfo.myrank_world) {printf("Number of accepted swaps: %d\n", r_utils->swap_number);}       
@@ -1225,6 +1229,7 @@ void save_conf_and_status(){
 void free_all_allocations(){
   MPI_PRINTF0("Double precision free [CORE]\n");
   mem_free_core();
+  hex_mem_free();
     
   MPI_PRINTF0("Double precision free [EXTENDED]\n");
   mem_free_extended();
@@ -1265,14 +1270,16 @@ void cleanup(){
 
   free_all_allocations();
 
+  // MPI must be finalized while the CUDA context still exists: with a CUDA-aware
+  // UCX MPI (HPC-X) MPI_Finalize releases cuda_ipc resources and segfaults otherwise.
+#ifdef MULTIDEVICE
+  shutdown_multidev();
+#endif
+
 #ifndef __GNUC__
   // OpenAcc context closing
   acc_device_t my_device_type = MY_DEVICE_TYPE;
   shutdown_acc_device(my_device_type);
-#endif
-
-#ifdef MULTIDEVICE
-  shutdown_multidev();
 #endif
     
   if(0==devinfo.myrank_world){printf("The End\n");}

@@ -1,5 +1,6 @@
 #include "stdio.h"
 #include "./tell_geom_defines.h"
+#include "./common_defines.h"
 
 void print_geom_defines(){
 
@@ -10,6 +11,8 @@ void print_geom_defines(){
 	printf("ACTION_TYPE    TLSM\n");         
 #elif ACTION_TYPE==WILSON 
 	printf("ACTION_TYPE    WILSON\n");         
+#elif ACTION_TYPE==DBW2
+	printf("ACTION_TYPE    DBW2\n");         
 #else
 	printf("ACTION_TYPE    INVALID!\n");         
 #endif

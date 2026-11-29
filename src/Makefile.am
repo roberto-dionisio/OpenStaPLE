@@ -130,6 +130,8 @@ __common_sources = \
 	OpenAcc/geometry.h \
 	OpenAcc/gradient_flow.c \
 	OpenAcc/gradient_flow.h \
+	OpenAcc/hex_smearing.c \
+	OpenAcc/hex_smearing.h \
 	OpenAcc/inverter_full.c \
 	OpenAcc/inverter_full.h \
 	OpenAcc/inverter_mixedp.c \
@@ -177,7 +179,7 @@ __common_sources = \
 	tests_and_benchmarks/test_and_benchmarks.c \
 	tests_and_benchmarks/test_and_benchmarks.h 
 
-bin_PROGRAMS = main deo_doe_test inverter_multishift_test checkinput confconverter confrestart gradflow_test topo_timeslice_meas
+bin_PROGRAMS = main deo_doe_test inverter_multishift_test hex_smearing_test checkinput confconverter confrestart gradflow_test topo_timeslice_meas fermion_flow_meas fftest
 
 noinst_LIBRARIES = libdbghook.a
 
@@ -204,6 +206,10 @@ inverter_multishift_test_SOURCES = tests_and_benchmarks/inverter_multishift_test
 
 nodist_inverter_multishift_test_SOURCES = $(__common_generated_sources)
 
+hex_smearing_test_SOURCES = tests_and_benchmarks/hex_smearing_test.c \
+	$(__common_sources)
+nodist_hex_smearing_test_SOURCES = $(__common_generated_sources)
+
 checkinput_SOURCES = tools/checkinput.c \
 	$(__common_sources)
 
@@ -228,6 +234,21 @@ topo_timeslice_meas_SOURCES = tools/topo_timeslice_meas.c \
 	$(__common_sources)
 
 nodist_topo_timeslice_meas_SOURCES = $(__common_generated_sources)
+
+fermion_flow_meas_SOURCES = tools/fermion_flow_meas.c \
+	OpenAcc/fermion_flow.c \
+	OpenAcc/fermion_flow.h \
+	$(__common_sources)
+
+nodist_fermion_flow_meas_SOURCES = $(__common_generated_sources)
+
+# validation driver for OpenAcc/fermion_flow.{h,c} (see doc/fermion_flow_meas.md)
+fftest_SOURCES = tools/fftest.c \
+	OpenAcc/fermion_flow.c \
+	OpenAcc/fermion_flow.h \
+	$(__common_sources)
+
+nodist_fftest_SOURCES = $(__common_generated_sources)
 
 libdbghook_a_SOURCES = DbgTools/debugger_hook.c
 libdbghook_a_CFLAGS = -O0
