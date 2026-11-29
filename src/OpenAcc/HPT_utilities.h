@@ -106,6 +106,16 @@ void manage_replica_swaps(
 										int * all_swap_vet,
 										int * acceptance_vet, struct rep_info_t * hpt_params);
 
+// Fisher-metric data for tuning the c(r) ladder: writes dS/dc and d2S/dc2 of
+// the swap action for every label to defect_dSdc.dat (see the .c file).
+void measure_defect_action_derivatives(
+                    su3_soa * tconf_acc,
+                    __restrict su3_soa * const loc_plaq,
+                    dcomplex_soa * const tr_local_plaqs,
+                    defect_info * def,
+                    struct rep_info_t * hpt_params,
+                    int conf_id);
+
 
 #endif // PAR_TEMP
 #endif // HPT_UTILITIES_H
