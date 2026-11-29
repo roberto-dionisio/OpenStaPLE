@@ -28,7 +28,11 @@ Lead-owned handoff file. Newest session on top.
 - **Old stack scales badly off-node**: 4HEX 24^3x48, 1 GPU 45.4 s/traj MD, 2 GPU 26.7 s,
   8 GPU (2 nodes) 74.6 s (efficiency 8%). New stack (wrong results) 8 GPU 11.8 s.
 
-### PAUSED by the user again at 2026-11-29 ~16:35 UTC (resume steps below still apply; Phase 3a WIP on wip/quda-solver, see docs/QUDA_SOLVER.md §9)
+### PAUSED by the user again at 2026-11-29 ~16:35 UTC 
+Next step on resume: validator validates Phase 3a = wip/quda-solver `9f02ba1` (QudaGaugeMD 1, Taylor link update;
+author checks: force vs reference <= 2.2e-14, one G step links 1.2e-15 / momenta 3e-15 on 1 and 4 ranks, dH <= 6e-6 vs OSP path,
+DoRevTest same as OSP; 24^4 30.92 -> 27.62 s/traj on 1 GPU, 14.84 -> 14.24 on 4 GPU) -> lead merges; then 3b recon-13.
+The user must first force-push the rewritten branches (see below).
 
 ### 2026-11-29 16:20 UTC: resumed ("continue optimizing")
 - History of quda-port / wip/* / local-features rewritten locally to drop Claude co-author trailers
