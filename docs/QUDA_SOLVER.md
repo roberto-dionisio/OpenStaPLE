@@ -130,7 +130,7 @@ QUDA dimension order = OSP logical order from `summary.json` (`maps_xyzt_to_logi
 split logical d3 as in production; `--physical` uses x,y,z,t. Batch job:
 `scripts/quda_solver/job_refcheck.sh` (L8 charged and L24 datasets, 1/2/4 ranks, double and single).
 
-## 6. Results (job 65416562, 2026-11-28, commit 6682697 + residual check, nvhpc 24.5 build)
+## 6. Results (job 65416562, 2026-11-28, commit fdf7367 + residual check, nvhpc 24.5 build)
 
 All six configurations PASS (`QUDA_SOLVER_TEST SUMMARY: 76/78 checks, 0 failed`), logs in
 `benchmark/runs/quda_solver/logs/*_65416562_12{4752,4905,4921,5015,5104,5132}.log`:
@@ -180,7 +180,7 @@ shift in double: light li 1450 → 2030 single, 3080 half). Tuning of the mixed-
 parameters (refinement, reliable_delta, tol of the sloppy multishift) and device-resident data
 (step B) are the next steps (Phase 2.2).
 
-### 6b. QUDA vs the old-stack reference data (`quda_ref_check`, job 65418799, commit 47288ff)
+### 6b. QUDA vs the old-stack reference data (`quda_ref_check`, job 65418799, commit c3c2f0f)
 
 All 10 runs PASS (`runs/quda_solver/logs/refcheck_65418799.out`): datasets `L8_b3.750_charged`
 (8^4, up/down/strange with charges +2/−1/−1, MuOverPiT 0.3, E and B fields; 3 flavours) and
@@ -204,10 +204,10 @@ QUDA multishift time per call at 1e-12, 24^4 (tuned): light md (11 shifts, 1801 
 0.58 s on 2, 0.40 s on 4 (double); 0.46 s on 4 GPUs with single sloppy (3197 it). Strange md (9 shifts,
 488 it): 0.25 / 0.15 / 0.10 s.
 
-### 6c. After the toolchain fix #1 (quda-port a542844 merged, 9d6642d; job 65420272)
+### 6c. After the toolchain fix #1 (quda-port a6034c1 merged, 52b2690; job 65420272)
 
 Builds with the fix (+ `stouting.c` at `-O1 -Minline` for `quda_r1`/`quda_r4`, interim workaround for
-miscompile #2, used until quda-port d40074e (fix 9cb5a65) was merged; the script was then removed):
+miscompile #2, used until quda-port 52f0278 (fix 0345c77) was merged; the script was then removed):
 
 - `quda_solver_test` PASS on conf_r1 / conf_r2 / conf_r4 (76/78/78 checks) and on a **Wilson**
   2-rank build (`quda_w2`, D3_HALO = 1: OSP-even = QUDA-odd, `QUDA_MATPC_ODD_ODD`) with the
@@ -229,7 +229,7 @@ miscompile #2, used until quda-port d40074e (fix 9cb5a65) was merged; the script
   (UCX CUDA transport cleanup after `acc_shutdown` destroyed the context): OSP's `cleanup()` order
   with HPC-X, pre-existing and unrelated to QUDA (the UseQuda 1 run exits cleanly).
 
-## 8. Phase 2.2: profile of a production trajectory (job 65420907, commit 8ee9ea8)
+## 8. Phase 2.2: profile of a production trajectory (job 65420907, commit 8aef6d5)
 
 24^4, production setup (`new_LCP` conf 7000, light 2 pf + strange 1 pf, NmdSteps 14, GaugeSubSteps 5,
 residue_md 1e-7, residue_metro 1e-8, 2 stout), 3 trajectories, same seed, no cooling measurement,
@@ -260,7 +260,7 @@ Physics identical: dH +0.0245/+0.0246, −0.0191/−0.0191, plaquette equal to 1
 - Order of the next steps from this table: mixed precision of the MD solves (largest share), then the
   host staging (≈5%), then the non-solver parts (gauge force 11% on 1 GPU: not in this task).
 
-### 8b. Host staging removed, mixed precision (job 65421296, commit 8aabdd3, stouting at -O1)
+### 8b. Host staging removed, mixed precision (job 65421296, commit 6d021cc, stouting at -O1)
 
 - **Device-pointer spinors** (`QudaDeviceSpinors 1`): OpenACC kernels reorder into a device buffer in
   `QUDA_DIRAC_ORDER`, QUDA gets `acc_deviceptr()` addresses with `input/output_location =
@@ -297,7 +297,7 @@ Physics identical: dH +0.0245/+0.0246, −0.0191/−0.0191, plaquette equal to 1
   tolerance (true residual with OSP's operator ≤ residue_md / residue_metro): QUDA refines each shift in
   double. Force-level comparison: validator.
 
-### 8c. Final Phase 2.2 numbers (job 65436017, commit c924ddf: toolchain fixes merged, no stouting workaround)
+### 8c. Final Phase 2.2 numbers (job 65436017, commit bce09f7: toolchain fixes merged, no stouting workaround)
 
 Defaults now `QudaDeviceSpinors 1`, `QudaDeviceGauge 1`, `QudaResidualCheck 1`, `QudaReliableDelta 0.1`;
 `QudaSloppyPrecision` is chosen in the input (single recommended for production, see accuracy below).
@@ -368,7 +368,7 @@ Results so far:
   dH equal to <= 7e-6; gauge MD 1.71 s/traj (was ~5 s). DoRevTest (single sloppy, solver-limited): conf/mom error
   8.8e-7/1.9e-6 (QudaGaugeMD 0) vs 9.1e-7/2.0e-6 (1).
 - One G(eps/2) vs OSP: links differ 8e-12..1.8e-11 with QUDA's "exact" expsu3 (eigen-decomposition, loses precision
-  for small dt P). Switched to the 8th-order Taylor update (exact = 0, commit after b187176) — NOT yet re-run.
+  for small dt P). Switched to the 8th-order Taylor update (exact = 0, commit after 7eb6488) — NOT yet re-run.
 
 TODO(next-session): run `scripts/quda_solver/job_p3a.sh` again with the Taylor build (builds quda_r1/quda_r4 are
 up to date): expect test (f) link diff ~1e-14 (threshold 1e-12); then trajectories QudaGaugeMD 0/1 and DoRevTest
@@ -378,7 +378,7 @@ residue 1e-11 — generate with rgen or keep production residues). Then report 3
 ## 7. Open problems
 
 - (resolved) Full RHMC with StoutSteps > 0 on nvhpc 24.5 needed the `stouting.c` workaround until
-  miscompile #2 was fixed (9cb5a65, merged from quda-port d40074e).
+  miscompile #2 was fixed (0345c77, merged from quda-port 52f0278).
 - Speed: the QUDA multishift is only 1.1-1.8× faster than OSP's (bandwidth-bound shift updates,
   host staging, mixed precision refines every shift in double). Next: device-resident spinors
   (step B), mixed-precision tuning (refinement policy, `reliable_delta`), pinned buffers.
