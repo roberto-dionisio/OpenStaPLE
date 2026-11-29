@@ -382,9 +382,23 @@ TODO(next-session): (1) report 3a to the lead for validator check (reference for
 (2) optional tight-tolerance DoRevTest (dirs `runs/quda_solver/revt_r1_g{0,1}`, need REMEZ files for residue
 1e-11); (3) start 3b (recon-13 for neutral flavours, §8d).
 
-## 10. Phase 4.1 (first item): fermion force pieces on QUDA fields — NOT STARTED (session wind-down)
+## 10. Phase 4.1 (first item): fermion force pieces on QUDA fields — WIP
 
-TODO(next-session), plan (docs/PHASE4_DESIGN.md §2.2 (ii), §2.4 stage 4.1), switch `QudaFermionForce` (default 0):
+Done (2026-11-29, commits b1a1371 + job script): `ospq_shim_oprod_resident` (quda_shim.cpp): outer product of the
+resident multishift solutions (`make_resident_solution = 1`) with x_o = D^Q_oe x_e (QUDA Dirac from the solver's
+invert param) via `quda::computeStaggeredOprod`, coeff 8 a_i, written to a QDP buffer (host or device).
+`quda_ref_check --sigma`: QUDA solves on `force_pseudofermions` + oprod + host phases vs `sigma_prime.osp`:
+relative L2 4.0e-13 (L8 charged, 1 rank), 4.4e-13 (2 ranks), 4.7e-13 (L24, 1 rank); max abs 1.5e-12..2.7e-12
+(job 65530504) — limited by the 1e-12 solver tolerance of both sides. **The residue = 8 a_i mapping and the
+parity/phase conventions of QUDA_NOTES §4.1 are verified.**
+
+
+
+TODO(next-session): integrate into `fermion_force_soloopenacc` behind `QudaFermionForce` (default 0, not yet added):
+interface multishift with `make_resident_solution = 1`; per pseudofermion `ospq_shim_oprod_resident` into the
+device QDP buffer, an OpenACC kernel accumulating it into `taux_conf_acc` (gl3, local slab, OSPQ_QPAR parity map) in
+place of `ker_openacc_compute_fermion_force`; keep `multiply_backfield_times_force` + chain rule in OSP; then the
+custom phase/TA kernels below. Gates as in step 4. Original plan (docs/PHASE4_DESIGN.md §2.2 (ii), §2.4 stage 4.1):
 1. Keep the multishift solutions resident (`make_resident_solution`, quda.h:425) instead of copying X_i back.
 2. Shim (quda_shim.cpp, compiled with QUDA headers; CUDA kernels need nvcc -> add a small `quda_force.cu`
    built with $CUDA_HOME/bin/nvcc and QUDA's flags, or use QUDA's `computeStaggeredOprod`
@@ -413,6 +427,7 @@ TODO(next-session), plan (docs/PHASE4_DESIGN.md §2.2 (ii), §2.4 stage 4.1), sw
 
 | date (UTC) | job id | nodes | wall | purpose | result |
 |---|---|---|---|---|---|
+| 2026-11-29 19:30-19:31 | 65530504 | 1 (4 GPU) | ~0:30 | Phase 4.1 WIP: Sigma' via QUDA oprod vs reference, L8 charged 1/2 ranks, L24 | PASS, 4e-13 relative (§10) |
 | 2026-11-29 16:24-16:34 | 65514217 | 1 (4 GPU) | 9:22 | Phase 3a re-run (Taylor link update): test (f) 1/4 ranks, trajectories QudaGaugeMD 0/1, DoRevTest | all PASS, §9 |
 | 2026-11-28 18:17-18:26 | 65437974 | 1 (4 GPU) | 9:14 | Phase 3a first run (expsu3): test (f), trajectories, DoRevTest | links 1e-11 vs OSP -> Taylor switch |
 | 2026-11-28 18:09-18:10 | 65437482 | 1 (4 GPU) | ~1:00 | QUDA gauge force vs reference data, timings | all PASS, §9 |
