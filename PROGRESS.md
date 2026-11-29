@@ -28,6 +28,15 @@ Lead-owned handoff file. Newest session on top.
 - **Old stack scales badly off-node**: 4HEX 24^3x48, 1 GPU 45.4 s/traj MD, 2 GPU 26.7 s,
   8 GPU (2 nodes) 74.6 s (efficiency 8%). New stack (wrong results) 8 GPU 11.8 s.
 
+### PAUSED 2026-11-29 ~19:45 UTC (user at 95% of the usage limit) — resume here
+- Solver, wip/quda-solver (`4b2f55e` + possible WIP commit): Phase 4.1. Σ′ from QUDA solves + shim outer
+  product matches reference to 4-5e-13 (job 65530504); `QudaFermionForce` switch (default 0): 2-traj 24^4 dH
+  vs OSP <= 8e-9 on 1 and 4 GPU (job 65530910); speed gain small so far (MD 37.28 -> 36.88 s on 1 GPU).
+  Pending gates: ipdot vs reference, DoRevTest (may be in a job started ~19:40; check squeue/§10).
+  Next: phase/TA kernels, stout forward (STOUTStep) + chain rule. Plan/TODO: docs/QUDA_SOLVER.md §10.
+- Validator: R0 build matrix `tests/matrix/` WIP (6336de2 + WIP), not yet validated against itself.
+- Not merged into quda-port: 4.1 work (needs validator sign-off).
+
 ### 2026-11-29 19:30 UTC: Phase 4 started (user: "start next phase using all the tokens left")
 - R0 build matrix + one-job regression gate (`tests/matrix/`): validator.
 - Stage 4.1 first item: fermion-force outer products + phases + TA in custom CUDA on QUDA fields via the shim,
