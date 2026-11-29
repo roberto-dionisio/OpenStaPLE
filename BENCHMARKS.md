@@ -21,6 +21,7 @@ Owner: validator. Every SLURM job of the project is logged here.
 | 2026-11-28 13:31 | 65421234 | 2×4 | 9:38 | dbg | QUDA solver validation (wip/quda-solver 25b8ec7 + toolchain f9f897a, nvhpc 24.5 + HPC-X): 24^4 8 traj, UseQuda 0/1 double/1 single on 4 GPU and 1 GPU, plain build | **PASS** (a,b,c), see below |
 | 2026-11-28 17:57 | 65436545 | 2×4 | 13:37 | dbg | production readiness, quda-port 26519c0 new stack: 4 concurrent 1-GPU streams (UseQuda 0 / 1 double / 1 single), 24^3x32 1 vs 2 nodes (UseQuda 0 / 1 single), UCX transport, PT old vs new | streams and scaling done; PT runs aborted at start (restart needs `label_path.dat`, not copied) → re-run in 65437638 |
 | 2026-11-28 18:12 | 65437638 | 2×4 | 12:31 | dbg | wip/quda-solver 9955db8 (device spinors/gauge) validation 1/4 GPU + PT old vs new re-run | **PASS** both, see below |
+| 2026-11-29 18:29 | 65525757 | 2×4 | 5:04 | dbg | Phase 3a: wip/quda-solver 9f02ba1 QudaGaugeMD 0/1 vs quda-port 81a56a1, 1 and 4 GPU, DoRevTest | **PASS**, see below |
 
 ## Pre-existing data (not from this project's jobs)
 
@@ -429,3 +430,19 @@ Phase-0 24^4 setup, 8 traj, seed 12345, no cooling. `python3 tests/quda/compare_
 
 All trajectories accepted; ⟨e^{−ΔH}⟩ 0.989 (4 GPU) / 1.006 (1 GPU), same as UseQuda 0. Speed-up vs old stack Phase 0:
 4 GPU 42.07 → 14.77 s (2.85×), 1 GPU 52.65 → 30.91 s (1.70×).
+
+## Phase 3a: gauge MD on QUDA (wip/quda-solver 9f02ba1, QudaGaugeMD) — PASS (job 65525757)
+
+Builds: `git archive 9f02ba1` and `git archive 81a56a1` (quda-port), each with `scripts/quda_solver/build.sh` (nvhpc 24.5
++ HPC-X, `--with-quda --with-quda-cuda`), `runs/gaugemd/src_*`. 24^4 Phase-0 setup, seed 12345, no cooling, UseQuda 1
+single sloppy (device staging defaults).
+
+| GPUs | run | traj | total s/traj (MD) | result |
+|------|-----|------|-------------------|--------|
+| 4 | QudaGaugeMD 0 | 8 | 14.77 (12.18) | first 3 traj **bit-identical** to 81a56a1 (14.74 s) |
+| 4 | QudaGaugeMD 1 | 8 | 14.18 (11.61) | vs 0: max\|ΔΔH\| 1.2e-5, plaq 8.6e-12, same accept/reject; ⟨e^{−ΔH}⟩ 0.989 (= 0) |
+| 1 | QudaGaugeMD 0 | 8 | 30.90 (26.65) | first 3 traj **bit-identical** to 81a56a1 (30.95 s) |
+| 1 | QudaGaugeMD 1 | 8 | 27.55 (23.32) | vs 0: max\|ΔΔH\| 1.4e-5, plaq 8.6e-12, same accept/reject; ⟨e^{−ΔH}⟩ 1.006 (= 0) |
+| 1 | DoRevTest 1, QudaGaugeMD 1 | 1 | — | Conf_error 8.66e-7, momenta_error 1.91e-6 (author's QudaGaugeMD 0: 8.82e-7 / 1.94e-6; solver-limited, single sloppy) |
+
+All trajectories accepted. Gain of QudaGaugeMD 1: 1 GPU 30.90 → 27.55 s/traj (−11%), 4 GPU 14.77 → 14.18 (−4%).
