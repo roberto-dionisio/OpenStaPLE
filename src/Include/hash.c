@@ -60,6 +60,12 @@ uint32_t hash_settings_explicit(
     hashfun(&hash,(char*)&(act_par->beta),sizeof(double));
     hashfun(&hash,(char*)&(act_par->stout_steps),sizeof(int));
     hashfun(&hash,(char*)&(act_par->stout_rho),sizeof(double));
+    if(act_par->hex_smearing){ // so that the hash of non-HEX settings is unchanged
+        hashfun(&hash,(char*)&(act_par->hex_smearing),sizeof(int));
+        hashfun(&hash,(char*)&(act_par->hex_rho1),sizeof(double));
+        hashfun(&hash,(char*)&(act_par->hex_rho2),sizeof(double));
+        hashfun(&hash,(char*)&(act_par->hex_rho3),sizeof(double));
+    }
     // backfield info
     hashfun(&hash,(char*)&(bfpar->ex),sizeof(double));
     hashfun(&hash,(char*)&(bfpar->ey),sizeof(double));

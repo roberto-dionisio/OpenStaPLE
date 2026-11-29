@@ -23,6 +23,7 @@
 #include "./random_assignement.h"
 #include "./rectangles.h"
 #include "./stouting.h"
+#include "./hex_smearing.h"
 #include "./su3_measurements.h"
 #include "./sp_su3_measurements.h"
 #include "./su3_utilities.h"
@@ -146,7 +147,7 @@ int UPDATE_SOLOACC_UNOSTEP_VERSATILE(su3_soa *tconf_acc,
 	// dilation using stouted dirac operator
 	// stouting... (already on device)
 	if ( (act_params.stout_steps > 0 ) && (alloc_info.NDiffFlavs > 0) ){
-		stout_wrapper(tconf_acc,tstout_conf_acc_arr,0);
+		fermion_smearing_wrapper(tconf_acc,tstout_conf_acc_arr);
 		gconf_as_fermionmatrix = 
 			&(tstout_conf_acc_arr[8*(act_params.stout_steps-1)]);
 
@@ -215,7 +216,7 @@ int UPDATE_SOLOACC_UNOSTEP_VERSATILE(su3_soa *tconf_acc,
     // dilation using stouted dirac operator
     // stouting... (already on device)
     if ( (act_params.stout_steps > 0) && (alloc_info.NDiffFlavs > 0) ){
-			stout_wrapper(tconf_acc,tstout_conf_acc_arr,0);
+			fermion_smearing_wrapper(tconf_acc,tstout_conf_acc_arr);
 			gconf_as_fermionmatrix = 
 				&(tstout_conf_acc_arr[8*(act_params.stout_steps-1)]);
 
@@ -426,7 +427,7 @@ int UPDATE_SOLOACC_UNOSTEP_VERSATILE(su3_soa *tconf_acc,
 #ifdef STOUT_FERMIONS
 	// stouting... (already on device)
 	if ( (act_params.stout_steps > 0) && (alloc_info.NDiffFlavs > 0) ){
-		stout_wrapper(tconf_acc,tstout_conf_acc_arr,0);
+		fermion_smearing_wrapper(tconf_acc,tstout_conf_acc_arr);
 		gconf_as_fermionmatrix = 
 			&(tstout_conf_acc_arr[8*(act_params.stout_steps-1)]);
 	}
@@ -508,7 +509,7 @@ int UPDATE_SOLOACC_UNOSTEP_VERSATILE(su3_soa *tconf_acc,
 #ifdef STOUT_FERMIONS
     // stouting... (already on device)
     if ( (act_params.stout_steps > 0) && (alloc_info.NDiffFlavs > 0) ){
-			stout_wrapper(tconf_acc,tstout_conf_acc_arr,0);
+			fermion_smearing_wrapper(tconf_acc,tstout_conf_acc_arr);
 			gconf_as_fermionmatrix = 
 				&(tstout_conf_acc_arr[8*(act_params.stout_steps-1)]);
     }

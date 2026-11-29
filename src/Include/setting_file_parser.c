@@ -421,10 +421,21 @@ int read_action_info(action_param *act_par,char filelines[MAXLINES][MAXLINELENGT
 	const int topo_stout_steps_def = 0;
 	const double topo_stout_rho_def = 0.15;
 	const char topo_act_comment[] = "#Set to 1 to enable multicanonical topological potential.";
+	const int hex_smearing_def = 0;
+	// 4HEX values; HexRho3 is the outermost level, i.e. the usual stout step
+	const double hex_rho1_def = 0.22;
+	const double hex_rho2_def = 0.15;
+	const double hex_rho3_def = 0.12;
+	const char hex_smearing_comment[] = "#Set to 1 to smear the fermion links with StoutSteps HEX steps instead of stout ones (StoutRho is then unused).";
+	const char hex_rho_comment[] = "#HEX stout weights per staple, HexRho1/2/3 = inner (1 staple direction), middle (2), outer (3) level.";
 	par_info ap[]={
 								 (par_info){(void*) &(act_par->beta)            , TYPE_DOUBLE, "Beta"          , NULL, NULL},
 								 (par_info){(void*) &(act_par->stout_steps)     , TYPE_INT   , "StoutSteps"    , NULL, NULL},
 								 (par_info){(void*) &(act_par->stout_rho)       , TYPE_DOUBLE, "StoutRho"      , (const void*) &stout_rho_def, NULL},
+								 (par_info){(void*) &(act_par->hex_smearing)    , TYPE_INT   , "HexSmearing"   , (const void*) &hex_smearing_def, hex_smearing_comment},
+								 (par_info){(void*) &(act_par->hex_rho1)        , TYPE_DOUBLE, "HexRho1"       , (const void*) &hex_rho1_def, hex_rho_comment},
+								 (par_info){(void*) &(act_par->hex_rho2)        , TYPE_DOUBLE, "HexRho2"       , (const void*) &hex_rho2_def, NULL},
+								 (par_info){(void*) &(act_par->hex_rho3)        , TYPE_DOUBLE, "HexRho3"       , (const void*) &hex_rho3_def, NULL},
 								 (par_info){(void*) &(act_par->topo_action)     , TYPE_INT   , "TopoAct"       , (const void*) &topo_action_def, topo_act_comment},
 								 (par_info){(void*) &(act_par->barrier)         , TYPE_DOUBLE, "Barrier"       , (const void*) &barrier_def, NULL},
 								 (par_info){(void*) &(act_par->width)           , TYPE_DOUBLE, "Width"         , (const void*) &width_def, NULL},
@@ -1107,6 +1118,12 @@ int set_global_vars_and_fermions_from_input_file(const char* input_filename)
 	if(tagcounts[PMG_DEBUG]==0 ){
 		if(!helpmode) read_debug_info(&debug_settings,filelines,0,1);// just to set default values
 		else read_debug_info(&debug_settings,filelines,0,0);// just to set default values
+	}
+
+	if(act_params.hex_smearing && md_parameters.singlePrecMD){
+		if(0==devinfo.myrank)
+			printf("ERROR: HexSmearing is implemented only in double precision, set SinglePrecMD to 0.\n");
+		totcheck += 1;
 	}
 
 	alloc_info.stoutAllocations = act_params.stout_steps > 0 || act_params.topo_stout_steps > 0 || meastopo_params.stoutmeasstep > 0;

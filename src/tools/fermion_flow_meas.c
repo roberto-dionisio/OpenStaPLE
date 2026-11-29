@@ -38,6 +38,7 @@
 #include "../OpenAcc/random_assignement.h"
 #include "../OpenAcc/sp_alloc_vars.h"
 #include "../OpenAcc/stouting.h"
+#include "../OpenAcc/hex_smearing.h"
 #include "../OpenAcc/su3_measurements.h"
 #include "../Rand/random.h"
 #include "../Mpi/multidev.h"
@@ -149,7 +150,7 @@ static int list_confs_in_dir(const char *dirpath, const char *prefix,
 		const char *name = de->d_name;
 		if(name[0] == '.') continue;
 		if(!starts_with(name, prefix)) continue;
-		if(de->d_type != DT_REG && de->d_type != DT_UNKNOWN) continue;
+		if(de->d_type != DT_REG && de->d_type != DT_LNK && de->d_type != DT_UNKNOWN) continue; // links: checked by stat below
 		char *fullpath = path_join2(dirpath, name);
 		if(!fullpath) { free_conf_list(list, n); closedir(dir); return 1; }
 		if(!path_is_regular_file(fullpath)) { free(fullpath); continue; }
@@ -227,6 +228,8 @@ typedef struct ffm_opts_t {
 	int verbosity;
 	int flow_from_stout; // 1: gauge flow, quark flow and D_t start from the stouted links of the action
 	int ps_corr;         // > 0: Goldstone pseudoscalar correlator mode (no flow), number of wall sources per conf
+	int ps_tastes;       // with ps_corr: also the non-Goldstone pions (local and 1-link operators)
+	long gauge_transform;// > 0: random gauge transformation of every conf (test), seed
 } ffm_opts;
 
 // one source = (index, parity)
@@ -265,6 +268,9 @@ static void print_usage(const char *prog)
 		"Pseudoscalar correlator mode (no flow; dt/nsteps/meas_every are ignored; single rank):\n"
 		"  --ps-corr <N>        Goldstone (gamma5 x xi5) correlator C(dt) from N Z2 wall sources per conf\n"
 		"                       (one-end trick, both parities of slice t0); with --point, from that point source\n"
+		"  --ps-tastes          with --ps-corr, also the non-Goldstone pions, one extra CG each:\n"
+		"                       g4g5 x xi4xi5 (local, class A), g5 x xikxi5 (1-link, class A), g4g5 x xixj (1-link, class T)\n"
+		"  --gauge-transform <S> random gauge transformation of each conf with seed S (test; identity on the --point site)\n"
 		"Other:\n"
 		"  --out <file>         output file (default fermion_flow_meas.dat)\n"
 		"  -v <lvl>             verbosity (default VerbosityLv of input file)\n",
@@ -321,6 +327,8 @@ static int parse_options(int argc, char **argv, ffm_opts *o)
 		else if(!strcmp(argv[i], "-v"))           { NEED(1); o->verbosity = atoi(argv[++i]); }
 		else if(!strcmp(argv[i], "--flow-from-stout")) { o->flow_from_stout = 1; }
 		else if(!strcmp(argv[i], "--ps-corr"))    { NEED(1); o->ps_corr = atoi(argv[++i]); }
+		else if(!strcmp(argv[i], "--ps-tastes"))  { o->ps_tastes = 1; }
+		else if(!strcmp(argv[i], "--gauge-transform")) { NEED(1); o->gauge_transform = atol(argv[++i]); }
 		else { fprintf(stderr, "Unknown option: %s\n", argv[i]); return 1; }
 #undef NEED
 	}
@@ -335,6 +343,10 @@ static int parse_options(int argc, char **argv, ffm_opts *o)
 	}
 	if(o->nsrc <= 0 || o->batch < 0 || o->conf_stride <= 0){
 		fprintf(stderr, "ERROR: need nsrc > 0, batch >= 0, conf-stride > 0.\n");
+		return 1;
+	}
+	if(o->ps_tastes && !o->ps_corr){
+		fprintf(stderr, "ERROR: --ps-tastes needs --ps-corr.\n");
 		return 1;
 	}
 	if(o->point && (o->point_color < 0 || o->point_color > 2)){
@@ -423,7 +435,16 @@ static void write_header(FILE *fp, const ffm_opts *o, int nlist,
 		fprintf(fp, "# MODE --ps-corr: Goldstone pseudoscalar (gamma5 x xi5) correlator, no flow. phi = M^-1 eta;\n");
 		fprintf(fp, "# eta = %s; C(dt) = sum_{x: t(x) = t0+dt mod T} sum_c |phi_c(x)|^2 (zero momentum, one-end trick).\n",
 		        o->point ? "the point source" : "real Z2 (+-1) per colour on every site of slice t0, both parities");
-		fprintf(fp, "#conf_id flav mass src t0 dt C\n");
+		if(o->ps_tastes){
+			fprintf(fp, "# --ps-tastes: C_O(dt) = sum_{x: t(x) = t0+dt} phi(x) eps(x) Re[psi2(x)^dag (S psi1)(x)], psi1 = M^-1 eta,\n");
+			fprintf(fp, "#   psi2 = M^-1 [eps S (phi eta)], phi(x) = 1/4 tr[Gamma_x^dag gamma_S Gamma_{x+Delta} gamma_T^dag] (made real),\n");
+			fprintf(fp, "#   S = 1 (local) or the symmetric 1-link shift (S v)(x) = [U_k(x) v(x+k) + U_k(x-k)^dag v(x-k)]/2 on the links of the operator.\n");
+			fprintf(fp, "#   Noise average: zero-momentum correlator of the operator O = gamma_S x xi_T (and of its oscillating partner).\n");
+			fprintf(fp, "#   C_A0 = g4g5 x xi4xi5 (local); C_A1 = g5 x xikxi5, C_T1 = g4g5 x xixj (1-link along k), averaged over k = x,y,z.\n");
+			fprintf(fp, "#   With phi = eps (Goldstone) this definition gives exactly C.\n");
+			fprintf(fp, "#conf_id flav mass src t0 dt C C_A0 C_A1 C_T1\n");
+		}else
+			fprintf(fp, "#conf_id flav mass src t0 dt C\n");
 	}else{
 		fprintf(fp, "# A = (K xi)^dag (K phi_p)      B = (K xi)^dag D_t (K phi_{1-p})      sums over the whole lattice, no normalization.\n");
 		fprintf(fp, "# plaq = plaquette of the flowed field, normalized as plaq/(GL_SIZE*6*3).\n");
@@ -446,13 +467,288 @@ static double ps_z2(void)
 	return (ps_rng >> 63) ? 1.0 : -1.0;
 }
 
+/* --gauge-transform (test, single rank): U_c(x) -> G(x) U_c(x) G(x+c)^dag with random G, on the host conf.
+   G = 1 on the point-source site, so that point-source correlators are unchanged configuration by configuration. */
+static void random_gauge_transform(su3_soa *u, long gseed, const ffm_site *point_site)
+{
+	static const int ldim[4] = {LOC_N0, LOC_N1, LOC_N2, LOC_N3};
+	su3_soa *g = NULL;
+	if(posix_memalign((void **)&g, ALIGN, 2*sizeof(su3_soa))){ fprintf(stderr, "ERROR: allocation\n"); exit(1); }
+	initrand((unsigned long) gseed);
+	for(int d3 = 0; d3 < LOC_N3; d3++) for(int d2 = 0; d2 < LOC_N2; d2++)
+	for(int d1 = 0; d1 < LOC_N1; d1++) for(int d0 = 0; d0 < LOC_N0; d0++){
+		const int p = (d0 + d1 + d2 + d3) & 1, i = snum_acc(d0, d1, d2, d3);
+		single_su3 m;
+		generate_random_su3(&m, 1.0);
+		if(point_site && point_site->idxh == i && point_site->parity == p){
+			memset(&m, 0, sizeof(m));
+			m.comp[0][0] = m.comp[1][1] = m.comp[2][2] = 1.0;
+		}
+		single_su3_into_su3_soa(&g[p], i, &m);
+	}
+	for(int d3 = 0; d3 < LOC_N3; d3++) for(int d2 = 0; d2 < LOC_N2; d2++)
+	for(int d1 = 0; d1 < LOC_N1; d1++) for(int d0 = 0; d0 < LOC_N0; d0++){
+		const int d[4] = {d0, d1, d2, d3};
+		const int p = (d0 + d1 + d2 + d3) & 1, i = snum_acc(d0, d1, d2, d3);
+		for(int c = 0; c < 4; c++){
+			int dn[4] = {d0, d1, d2, d3};
+			dn[c] = (d[c] + 1) % ldim[c];
+			const int in = snum_acc(dn[0], dn[1], dn[2], dn[3]);
+			single_su3 gx, gy, uu, t, r;
+			single_su3_from_su3_soa(&g[p], i, &gx);   rebuild3row(&gx);
+			single_su3_from_su3_soa(&g[!p], in, &gy); rebuild3row(&gy);
+			single_su3_from_su3_soa(&u[2*c+p], i, &uu); rebuild3row(&uu);
+			for(int a = 0; a < 3; a++) for(int b = 0; b < 3; b++){
+				t.comp[a][b] = 0.0;
+				for(int e = 0; e < 3; e++) t.comp[a][b] += gx.comp[a][e] * uu.comp[e][b];
+			}
+			for(int a = 0; a < 3; a++) for(int b = 0; b < 3; b++){
+				r.comp[a][b] = 0.0;
+				for(int e = 0; e < 3; e++) r.comp[a][b] += t.comp[a][e] * conj(gy.comp[b][e]);
+			}
+			single_su3_into_su3_soa(&u[2*c+p], i, &r);
+		}
+	}
+	free(g);
+}
+
+/* --ps-tastes: non-Goldstone pion operators on time slices (single rank).
+   Spin-taste phases from the trace formula
+     phi_{S,T}(x) = 1/4 tr[Gamma_x^dag gamma_S Gamma_{x+Delta} gamma_T^dag],
+     Gamma_x = g1^x g2^y g3^z g4^t, gamma_S = g1^S1 g2^S2 g3^S3 g4^S4, Delta = S + T mod 2,
+   with 1,2,3,4 = x,y,z,t. With this ordering phi_{e_mu,0} = eta_mu, the staggered phases of the action
+   (checked at start-up). For the operator O(t) = sum_{x in t} phi(x) chibar(x) (S chi)(x), S = 1 or the
+   symmetric 1-link shift, Wick's theorem and G(y,x) = eps(x) eps(y) G(x,y)^dag give
+     <O(t) O(t0)> = - sum_x phi(x) eps(x) E[ psi2(x)^dag (S psi1)(x) ],
+     psi1 = M^-1 eta, psi2 = M^-1 [eps S (phi eta)], E = noise average.
+   The overall sign is dropped, so that phi = eps (Goldstone) gives C. */
+typedef struct { d_complex m[4][4]; } ps_g4;
+
+static void ps_g4_mul(ps_g4 *out, const ps_g4 *a, const ps_g4 *b)
+{
+	ps_g4 r;
+	for(int i = 0; i < 4; i++) for(int j = 0; j < 4; j++){
+		r.m[i][j] = 0.0;
+		for(int k = 0; k < 4; k++) r.m[i][j] += a->m[i][k] * b->m[k][j];
+	}
+	*out = r;
+}
+
+// g1^e1 g2^e2 g3^e3 g4^e4 (e mod 2), hermitian Euclidean gammas in the chiral representation
+static void ps_gprod(ps_g4 *out, const int e[4])
+{
+	static ps_g4 g[4];
+	static int init = 0;
+	if(!init){
+		const d_complex sig[3][2][2] = {{{0,1},{1,0}}, {{0,-I},{I,0}}, {{1,0},{0,-1}}};
+		memset(g, 0, sizeof(g));
+		for(int k = 0; k < 3; k++) for(int a = 0; a < 2; a++) for(int b = 0; b < 2; b++){
+			g[k].m[a][2+b] = -I * sig[k][a][b];
+			g[k].m[2+a][b] =  I * sig[k][a][b];
+		}
+		for(int a = 0; a < 2; a++){ g[3].m[a][2+a] = 1.0; g[3].m[2+a][a] = 1.0; }
+		init = 1;
+	}
+	memset(out, 0, sizeof(*out));
+	for(int i = 0; i < 4; i++) out->m[i][i] = 1.0;
+	for(int mu = 0; mu < 4; mu++) if(e[mu] & 1) ps_g4_mul(out, out, &g[mu]);
+}
+
+// phi_{S,T}(x) for the 16 corners x of a hypercube, x = (x,y,z,t) mod 2, corner index x + 2y + 4z + 8t
+static void ps_phase_table(const int S[4], const int T[4], d_complex phi[16])
+{
+	ps_g4 gs, gt, gx, gxd, a, b;
+	ps_gprod(&gs, S);
+	ps_gprod(&gt, T);
+	for(int c = 0; c < 16; c++){
+		int x[4], xd[4];
+		for(int mu = 0; mu < 4; mu++){ x[mu] = (c >> mu) & 1; xd[mu] = (x[mu] + S[mu] + T[mu]) & 1; }
+		ps_gprod(&gx, x);
+		ps_gprod(&gxd, xd);
+		// a = Gamma_x^dag gamma_S, b = Gamma_{x+Delta} gamma_T^dag
+		ps_g4 gxdag, gtdag;
+		for(int i = 0; i < 4; i++) for(int j = 0; j < 4; j++){
+			gxdag.m[i][j] = conj(gx.m[j][i]);
+			gtdag.m[i][j] = conj(gt.m[j][i]);
+		}
+		ps_g4_mul(&a, &gxdag, &gs);
+		ps_g4_mul(&b, &gxd, &gtdag);
+		d_complex tr = 0.0;
+		for(int i = 0; i < 4; i++) for(int k = 0; k < 4; k++) tr += a.m[i][k] * b.m[k][i];
+		phi[c] = 0.25 * tr;
+	}
+}
+
+// real +-1 version of the table (the overall phase of an operator is irrelevant)
+static void ps_real_phases(const int S[4], const int T[4], double phr[16])
+{
+	d_complex phi[16];
+	ps_phase_table(S, T, phi);
+	const d_complex norm = conj(phi[0]) / cabs(phi[0]);
+	for(int c = 0; c < 16; c++){
+		const d_complex v = phi[c] * norm;
+		if(fabs(cabs(v) - 1.0) > 1e-12 || fabs(cimag(v)) > 1e-12){
+			fprintf(stderr, "ERROR: spin-taste phase not +-1 (S=%d%d%d%d T=%d%d%d%d)\n",
+			        S[0], S[1], S[2], S[3], T[0], T[1], T[2], T[3]);
+			exit(1);
+		}
+		phr[c] = creal(v);
+	}
+}
+
+// eta_mu of the action from the trace formula (S = e_mu, T = 0), up to a sign per mu
+static int ps_check_eta(void)
+{
+	int bad = 0;
+	for(int mu = 0; mu < 4; mu++){
+		int S[4] = {0, 0, 0, 0}, T[4] = {0, 0, 0, 0};
+		S[mu] = 1;
+		double phr[16];
+		ps_real_phases(S, T, phr);
+		for(int c = 0; c < 16; c++){
+			int sum = 0;
+			for(int nu = 0; nu < mu; nu++) sum += (c >> nu) & 1;
+			const double eta = (sum & 1) ? -1.0 : 1.0; // KSphase: eta_x=1, eta_y=(-1)^x, eta_z=(-1)^(x+y), eta_t=(-1)^(x+y+z)
+			if(phr[c] != eta) bad = 1;
+		}
+	}
+	return bad;
+}
+
+typedef struct { const char *name; int S[4]; int T[4]; int k; } ps_op; // k: -1 local, else 1-link along physical k
+
+/* host-side helpers, single rank: local coordinates d[] = global ones, D3_HALO = 0 */
+static inline int ps_par(const int d[4]) { return (d[0] + d[1] + d[2] + d[3]) & 1; }
+static inline int ps_idx(const int d[4]) { return snum_acc(d[0], d[1], d[2], d[3]); }
+static inline void ps_vget(const vec3_soa *ve, const vec3_soa *vo, const int d[4], d_complex v[3])
+{
+	const vec3_soa *p = ps_par(d) ? vo : ve;
+	const int i = ps_idx(d);
+	v[0] = p->c0[i]; v[1] = p->c1[i]; v[2] = p->c2[i];
+}
+static inline void ps_vset(vec3_soa *ve, vec3_soa *vo, const int d[4], const d_complex v[3])
+{
+	vec3_soa *p = ps_par(d) ? vo : ve;
+	const int i = ps_idx(d);
+	p->c0[i] = v[0]; p->c1[i] = v[1]; p->c2[i] = v[2];
+}
+// physical site coordinates (x,y,z,t) of the code site d
+static inline void ps_phys(const int d[4], int x[4])
+{
+	x[0] = d[geom_par.xmap]; x[1] = d[geom_par.ymap]; x[2] = d[geom_par.zmap]; x[3] = d[geom_par.tmap];
+}
+static inline int ps_corner(const int d[4])
+{
+	int x[4];
+	ps_phys(d, x);
+	return (x[0] & 1) + 2*(x[1] & 1) + 4*(x[2] & 1) + 8*(x[3] & 1);
+}
+static const int ps_ldim[4] = {LOC_N0, LOC_N1, LOC_N2, LOC_N3};
+
+// out(x) = [U_c(x) in(x+c) + U_c(x-c)^dag in(x-c)]/2, c = code direction of the physical direction k
+static void ps_shift(const su3_soa *u, int k, const vec3_soa *ie, const vec3_soa *io, vec3_soa *oe, vec3_soa *oo)
+{
+	const int cmap[3] = {geom_par.xmap, geom_par.ymap, geom_par.zmap};
+	const int c = cmap[k];
+	for(int d3 = 0; d3 < LOC_N3; d3++) for(int d2 = 0; d2 < LOC_N2; d2++)
+	for(int d1 = 0; d1 < LOC_N1; d1++) for(int d0 = 0; d0 < LOC_N0; d0++){
+		const int d[4] = {d0, d1, d2, d3};
+		int dp[4] = {d0, d1, d2, d3}, dm[4] = {d0, d1, d2, d3};
+		dp[c] = (d[c] + 1) % ps_ldim[c];
+		dm[c] = (d[c] - 1 + ps_ldim[c]) % ps_ldim[c];
+		single_su3 U, Um;
+		single_su3_from_su3_soa(&u[2*c + ps_par(d)], ps_idx(d), &U);   rebuild3row(&U);
+		single_su3_from_su3_soa(&u[2*c + ps_par(dm)], ps_idx(dm), &Um); rebuild3row(&Um);
+		d_complex vp[3], vm[3], r[3];
+		ps_vget(ie, io, dp, vp);
+		ps_vget(ie, io, dm, vm);
+		for(int a = 0; a < 3; a++){
+			r[a] = 0.0;
+			for(int b = 0; b < 3; b++) r[a] += U.comp[a][b] * vp[b] + conj(Um.comp[b][a]) * vm[b];
+			r[a] *= 0.5;
+		}
+		ps_vset(oe, oo, d, r);
+	}
+}
+
+// C(dt) += w * sum_{x in t0+dt} phi eps Re[psi2^dag (S psi1)] for one operator; zeta = eps S(phi eta) is built in z
+static void ps_taste_corr(const ps_op *op, const su3_soa *u_host, inverter_package ip, ferm_param *fp_flav,
+                          double res, int max_cg, int t0, double w,
+                          const vec3_soa *eta_e, const vec3_soa *eta_o,
+                          const vec3_soa *psi1_e, const vec3_soa *psi1_o,
+                          vec3_soa *z_e, vec3_soa *z_o, vec3_soa *w_e, vec3_soa *w_o,
+                          vec3_soa *phi_e, vec3_soa *phi_o, vec3_soa *park_e, vec3_soa *park_o, double *C)
+{
+	const int T = geom_par.gnt;
+	double phr[16];
+	ps_real_phases(op->S, op->T, phr);
+	// w = phi eta, z = eps S w
+	for(int d3 = 0; d3 < LOC_N3; d3++) for(int d2 = 0; d2 < LOC_N2; d2++)
+	for(int d1 = 0; d1 < LOC_N1; d1++) for(int d0 = 0; d0 < LOC_N0; d0++){
+		const int d[4] = {d0, d1, d2, d3};
+		d_complex v[3];
+		ps_vget(eta_e, eta_o, d, v);
+		const double ph = phr[ps_corner(d)];
+		for(int a = 0; a < 3; a++) v[a] *= ph;
+		ps_vset(w_e, w_o, d, v);
+	}
+	if(op->k >= 0) ps_shift(u_host, op->k, w_e, w_o, z_e, z_o);
+	else{ memcpy(z_e, w_e, sizeof(vec3_soa)); memcpy(z_o, w_o, sizeof(vec3_soa)); }
+	// eps = -1 on the odd sites (single rank: kernel parity = global parity)
+	for(int i = 0; i < sizeh; i++){ z_o->c0[i] = -z_o->c0[i]; z_o->c1[i] = -z_o->c1[i]; z_o->c2[i] = -z_o->c2[i]; }
+	#pragma acc update device(z_e[0:1])
+	#pragma acc update device(z_o[0:1])
+	eo_inversion(ip, fp_flav, res, max_cg, z_e, z_o, phi_e, phi_o, park_e, park_o);
+	#pragma acc update self(phi_e[0:1])
+	#pragma acc update self(phi_o[0:1])
+	// S psi1 -> w (reused)
+	const vec3_soa *sp_e = psi1_e, *sp_o = psi1_o;
+	if(op->k >= 0){ ps_shift(u_host, op->k, psi1_e, psi1_o, w_e, w_o); sp_e = w_e; sp_o = w_o; }
+	for(int d3 = 0; d3 < LOC_N3; d3++) for(int d2 = 0; d2 < LOC_N2; d2++)
+	for(int d1 = 0; d1 < LOC_N1; d1++) for(int d0 = 0; d0 < LOC_N0; d0++){
+		const int d[4] = {d0, d1, d2, d3};
+		d_complex a2[3], a1[3];
+		ps_vget(phi_e, phi_o, d, a2);
+		ps_vget(sp_e, sp_o, d, a1);
+		const double pe = phr[ps_corner(d)] * (ps_par(d) ? -1.0 : 1.0);
+		double v = 0.0;
+		for(int a = 0; a < 3; a++) v += creal(conj(a2[a]) * a1[a]);
+		C[(d[geom_par.tmap] - t0 + T) % T] += w * pe * v;
+	}
+}
+
 static void ps_correlators(const ffm_opts *o, const ffm_site *site, inverter_package ip, long long conf_id,
                            long seed, int nflav, double res, int max_cg, vec3_soa *eta_e, vec3_soa *eta_o,
-                           vec3_soa *phi_e, vec3_soa *phi_o, vec3_soa *park_e, vec3_soa *park_o, FILE *fp)
+                           vec3_soa *phi_e, vec3_soa *phi_o, vec3_soa *park_e, vec3_soa *park_o,
+                           const su3_soa *u_host, FILE *fp)
 {
 	const int T = geom_par.gnt;
 	const int nsrc = o->point ? 1 : o->ps_corr;
 	double *C = (double *) malloc(T * sizeof(double));
+	// --ps-tastes: operators and work space (z_e/z_o also on the device)
+	static const ps_op ops[7] = {
+		{"A0 g4g5 x xi4xi5", {1,1,1,0}, {1,1,1,0}, -1},
+		{"A1 g5 x xixi5",    {1,1,1,1}, {0,1,1,1},  0},
+		{"A1 g5 x xiyxi5",   {1,1,1,1}, {1,0,1,1},  1},
+		{"A1 g5 x xizxi5",   {1,1,1,1}, {1,1,0,1},  2},
+		{"T1 g4g5 x xyxz",   {1,1,1,0}, {0,1,1,0},  0},
+		{"T1 g4g5 x xixxz",  {1,1,1,0}, {1,0,1,0},  1},
+		{"T1 g4g5 x xixxy",  {1,1,1,0}, {1,1,0,0},  2}};
+	static const int op_col[7] = {0, 1, 1, 1, 2, 2, 2};
+	static const double op_w[7] = {1.0, 1.0/3, 1.0/3, 1.0/3, 1.0/3, 1.0/3, 1.0/3};
+	double *Ct = NULL;
+	vec3_soa *psi1_e = NULL, *psi1_o = NULL, *z_e = NULL, *z_o = NULL, *w_e = NULL, *w_o = NULL;
+	if(o->ps_tastes){
+		Ct = (double *) malloc(3 * T * sizeof(double));
+		if(posix_memalign((void **)&psi1_e, ALIGN, sizeof(vec3_soa)) || posix_memalign((void **)&psi1_o, ALIGN, sizeof(vec3_soa)) ||
+		   posix_memalign((void **)&z_e, ALIGN, sizeof(vec3_soa)) || posix_memalign((void **)&z_o, ALIGN, sizeof(vec3_soa)) ||
+		   posix_memalign((void **)&w_e, ALIGN, sizeof(vec3_soa)) || posix_memalign((void **)&w_o, ALIGN, sizeof(vec3_soa))){
+			fprintf(stderr, "ERROR: allocation of the --ps-tastes work space failed\n");
+			exit(1);
+		}
+		memset(w_e, 0, sizeof(vec3_soa)); memset(w_o, 0, sizeof(vec3_soa));
+		#pragma acc enter data create(z_e[0:1]) create(z_o[0:1])
+	}
 	for(int s = 0; s < nsrc; s++){
 		int t0;
 		memset(eta_e, 0, sizeof(vec3_soa)); memset(eta_o, 0, sizeof(vec3_soa));
@@ -494,15 +790,31 @@ static void ps_correlators(const ffm_opts *o, const ffm_site *site, inverter_pac
 				               + creal(p->c2[idxh] * conj(p->c2[idxh]));
 				C[(d[geom_par.tmap] - t0 + T) % T] += v;
 			}
+			if(o->ps_tastes){
+				memcpy(psi1_e, phi_e, sizeof(vec3_soa));
+				memcpy(psi1_o, phi_o, sizeof(vec3_soa));
+				for(int i = 0; i < 3*T; i++) Ct[i] = 0.0;
+				for(int iop = 0; iop < 7; iop++)
+					ps_taste_corr(&ops[iop], u_host, ip, &fermions_parameters[f], res, max_cg, t0, op_w[iop],
+					              eta_e, eta_o, psi1_e, psi1_o, z_e, z_o, w_e, w_o,
+					              phi_e, phi_o, park_e, park_o, &Ct[op_col[iop]*T]);
+			}
 			if(0 == devinfo.myrank){
-				for(int dt = 0; dt < T; dt++)
-					fprintf(fp, "%lld %d %.10g %d %d %d %.16e\n", conf_id, f, fermions_parameters[f].ferm_mass,
+				for(int dt = 0; dt < T; dt++){
+					fprintf(fp, "%lld %d %.10g %d %d %d %.16e", conf_id, f, fermions_parameters[f].ferm_mass,
 					        s, t0, dt, C[dt]);
+					if(o->ps_tastes) fprintf(fp, " %.16e %.16e %.16e", Ct[dt], Ct[T+dt], Ct[2*T+dt]);
+					fprintf(fp, "\n");
+				}
 				fflush(fp);
 			}
 		}
 	}
 	free(C);
+	if(o->ps_tastes){
+		#pragma acc exit data delete(z_e) delete(z_o)
+		free(Ct); free(psi1_e); free(psi1_o); free(z_e); free(z_o); free(w_e); free(w_o);
+	}
 }
 
 int main(int argc, char **argv)
@@ -565,6 +877,17 @@ int main(int argc, char **argv)
 	if(o.ps_corr && NRANKS_D3 != 1){
 		if(0 == devinfo.myrank_world) fprintf(stderr, "ERROR: --ps-corr is implemented for single-rank builds only.\n");
 		ffm_exit(1);
+	}
+	if(o.gauge_transform > 0 && NRANKS_D3 != 1){
+		if(0 == devinfo.myrank_world) fprintf(stderr, "ERROR: --gauge-transform is implemented for single-rank builds only.\n");
+		ffm_exit(1);
+	}
+	if(o.ps_tastes){
+		if(ps_check_eta()){
+			fprintf(stderr, "ERROR: the trace formula does not reproduce the staggered phases eta_mu.\n");
+			ffm_exit(1);
+		}
+		printf("--ps-tastes: spin-taste phases checked against eta_mu: OK\n");
 	}
 
 #ifndef __GNUC__
@@ -701,6 +1024,7 @@ int main(int argc, char **argv)
 		}else{
 			generate_Conf_cold(conf_acc, (o.conf_mode == CONF_COLD) ? 0.0 : o.random_eps);
 		}
+		if(o.gauge_transform > 0) random_gauge_transform(conf_acc, o.gauge_transform, o.point ? &site : NULL);
 		#pragma acc update device(conf_acc[0:8])
 		fermflow_gauge_borders(conf_acc);
 		fermflow_su3_soa_copy(conf_unflowed, conf_acc);
@@ -710,7 +1034,7 @@ int main(int argc, char **argv)
 			su3_soa *conf_ps = conf_acc;
 #ifdef STOUT_FERMIONS
 			if(act_params.stout_steps > 0){
-				stout_wrapper(conf_acc, gstout_conf_acc_arr, 0);
+				fermion_smearing_wrapper(conf_acc,gstout_conf_acc_arr);
 				conf_ps = &gstout_conf_acc_arr[8*(act_params.stout_steps-1)];
 			}
 #endif
@@ -721,8 +1045,11 @@ int main(int argc, char **argv)
 				setup_inverter_package_sp(&ipp, conf_acc_f, ferm_shiftmulti_acc_f, 1,
 				                          kloc_r_f, kloc_h_f, kloc_s_f, kloc_p_f, aux1_f);
 			}
+			if(o.ps_tastes){
+				#pragma acc update self(conf_ps[0:8])
+			}
 			ps_correlators(&o, &site, ipp, conf_id, seed, nflav, res, max_cg,
-			               &xi[0], &kvec[0], &kvec[1], &kvec[2], &inv[1], &inv[2], fp);
+			               &xi[0], &kvec[0], &kvec[1], &kvec[2], &inv[1], &inv[2], conf_ps, fp);
 			processed++;
 			if(0 == devinfo.myrank)
 				printf("conf_id %lld (ps-corr) done in %.2f s\n", conf_id, walltime_now_s() - t_conf_start);
@@ -737,7 +1064,7 @@ int main(int argc, char **argv)
 			su3_soa *conf_to_use = conf_acc;
 #ifdef STOUT_FERMIONS
 			if(act_params.stout_steps > 0){
-				stout_wrapper(conf_acc, gstout_conf_acc_arr, 0);
+				fermion_smearing_wrapper(conf_acc,gstout_conf_acc_arr);
 				conf_to_use = &gstout_conf_acc_arr[8*(act_params.stout_steps-1)];
 			}
 #endif

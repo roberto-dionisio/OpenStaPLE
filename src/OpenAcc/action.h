@@ -9,6 +9,11 @@ typedef struct action_param_t{
 	int stout_steps;
 	double stout_rho;
 
+	// HEX smearing of the fermion links (see hex_smearing.h):
+	// if hex_smearing == 1, stout_steps HEX steps are used instead of stout ones
+	int hex_smearing;
+	double hex_rho1, hex_rho2, hex_rho3; // inner, middle, outer level
+
 	int topo_action;
 	double barrier;
 	double width;

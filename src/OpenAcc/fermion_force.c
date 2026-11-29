@@ -12,6 +12,7 @@
 #include "./backfield.h"
 #include "./fermion_force.h"
 #include "./fermion_force_utilities.h"
+#include "./hex_smearing.h"
 #include "./inverter_multishift_full.h"
 #include "../Include/inverter_tricks.h"
 #include "./inverter_package.h"
@@ -194,7 +195,7 @@ void fermion_force_soloopenacc(__restrict su3_soa    * tconf_acc,
 	__restrict su3_soa_f * conf_to_use_f; // conf to use in calculation
 	// FERMION FORCE
 #ifdef STOUT_FERMIONS
-	stout_wrapper(tconf_acc,tstout_conf_acc_arr,0); // computation
+	fermion_smearing_wrapper(tconf_acc,tstout_conf_acc_arr); // computation (stout or HEX)
 	if(act_params.stout_steps > 0) 
 		conf_to_use =  
 			&(tstout_conf_acc_arr[8*(act_params.stout_steps-1)]);
@@ -265,6 +266,12 @@ void fermion_force_soloopenacc(__restrict su3_soa    * tconf_acc,
 	nMdInversionPerformed++;
 #ifdef STOUT_FERMIONS
 
+	if(act_params.hex_smearing){
+		if(act_params.stout_steps > 0)
+			hex_sigma_prime_to_sigma(tconf_acc, tstout_conf_acc_arr, gl3_aux, taux_conf_acc);
+	}
+	else{
+
 	for(int stout_level = act_params.stout_steps ; stout_level > 1 ; 
 			stout_level--){
 		if(verbosity_lv > 1) 
@@ -291,6 +298,7 @@ void fermion_force_soloopenacc(__restrict su3_soa    * tconf_acc,
 																												aux_th,aux_ta,tconf_acc, taux_conf_acc, 0);
 	}
 
+	} // stout smearing
 #endif
 
 

@@ -63,6 +63,7 @@
 #include "./rectangles.h"
 #include "./sp_alloc_vars.h"
 #include "./stouting.h"
+#include "./hex_smearing.h"
 #include "./struct_c_def.h"
 #include "./su3_measurements.h"
 #include "./su3_utilities.h"
@@ -1225,6 +1226,7 @@ void save_conf_and_status(){
 void free_all_allocations(){
   MPI_PRINTF0("Double precision free [CORE]\n");
   mem_free_core();
+  hex_mem_free();
     
   MPI_PRINTF0("Double precision free [EXTENDED]\n");
   mem_free_extended();
