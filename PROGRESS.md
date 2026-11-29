@@ -28,6 +28,12 @@ Lead-owned handoff file. Newest session on top.
 - **Old stack scales badly off-node**: 4HEX 24^3x48, 1 GPU 45.4 s/traj MD, 2 GPU 26.7 s,
   8 GPU (2 nodes) 74.6 s (efficiency 8%). New stack (wrong results) 8 GPU 11.8 s.
 
+### 2026-11-29 19:30 UTC: Phase 4 started (user: "start next phase using all the tokens left")
+- R0 build matrix + one-job regression gate (`tests/matrix/`): validator.
+- Stage 4.1 first item: fermion-force outer products + phases + TA in custom CUDA on QUDA fields via the shim,
+  1-D grid, behind `QudaFermionForce` (default 0); then stout forward/chain rule: solver, on wip/quda-solver.
+- Defaults pending the user's Phase 4 decisions: logical dimension order; 3b recon-13 deferred.
+
 ### 2026-11-29 ~19:00 UTC: Phase 3a MERGED (gauge MD on QUDA, `QudaGaugeMD 1`)
 Validated (job 65525757): dH <= 1.4e-5 vs QudaGaugeMD 0, same accept/reject, GaugeMD 0 bit-identical, DoRevTest unchanged.
 24^4 UseQuda 1 single sloppy + QudaGaugeMD 1: **27.55 s/traj on 1 GPU, 14.18 on 4 GPU** (old stack 52.7 / 42.2).
