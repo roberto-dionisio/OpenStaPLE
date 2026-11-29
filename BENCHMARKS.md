@@ -22,6 +22,7 @@ Owner: validator. Every SLURM job of the project is logged here.
 | 2026-11-28 17:57 | 65436545 | 2×4 | 13:37 | dbg | production readiness, quda-port 26519c0 new stack: 4 concurrent 1-GPU streams (UseQuda 0 / 1 double / 1 single), 24^3x32 1 vs 2 nodes (UseQuda 0 / 1 single), UCX transport, PT old vs new | streams and scaling done; PT runs aborted at start (restart needs `label_path.dat`, not copied) → re-run in 65437638 |
 | 2026-11-28 18:12 | 65437638 | 2×4 | 12:31 | dbg | wip/quda-solver 9955db8 (device spinors/gauge) validation 1/4 GPU + PT old vs new re-run | **PASS** both, see below |
 | 2026-11-29 18:29 | 65525757 | 2×4 | 5:04 | dbg | Phase 3a: wip/quda-solver 9f02ba1 QudaGaugeMD 0/1 vs quda-port 81a56a1, 1 and 4 GPU, DoRevTest | **PASS**, see below |
+| 2026-11-29 19:41 | 65531577 | 2×4 | (queued) | dbg | Phase 4 R0 G-bit gate, first self-check quda-port c3c9d11 vs itself, old stack, 8^4 1r/2r TLSM, DBW2 2r, Wilson 2r, 24^4 1r | pending (WIP, see tests/matrix/README.md) |
 
 ## Pre-existing data (not from this project's jobs)
 

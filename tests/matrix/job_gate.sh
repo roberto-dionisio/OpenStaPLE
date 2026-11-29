@@ -72,15 +72,15 @@ gate () { # stack geom nd
 }
 echo "| stack | geometry | main dp | main sp | multishift dp+sp |" > $JR/table.md
 echo "|---|---|---|---|---|" >> $JR/table.md
-GEOMS="t8_1r t8_2r d8_2r w8_2r t24_1r t24_2r t24_4r t32_4r t32_8r"
+GEOMS=${GEOMS:-"t8_1r t8_2r d8_2r w8_2r t24_1r t24_2r t24_4r t32_4r t32_8r"}
 i=0
-for st in old new newq; do for g in $GEOMS; do
+for st in ${STACKS:-old new newq}; do for g in $GEOMS; do
 	[ -x $REFM/build_${st}_$g/src/main ] && [ -x $NEWM/build_${st}_$g/src/main ] || { echo "| $st | $g | NOT BUILT | | |" >> $JR/table.md; continue; }
 	gate $st $g ${NODES[$((i % 2))]} &
 	i=$((i+1)); [ $((i % 4)) = 0 ] && wait
 done; done; wait
 # quda_ref_check on the reference data (new stack + QUDA builds of NEW)
-for g in t8_1r t24_1r; do
+for g in ${REFCHECK:-t8_1r t24_1r}; do
 	ds=$([ $g = t8_1r ] && echo L8_b3.750_charged || echo L24_b3.750_conf7000)
 	(cd $JR && srun -N1 -n1 -w ${NODES[0]} -c8 --gres=gpu:1 --exact timeout 600 $NEWM/build_newq_$g/src/quda_ref_check $RD/$ds/1r > refcheck_$g.txt 2>&1)
 	echo "| newq | $g quda_ref_check | $(grep -q -E 'FAIL' $JR/refcheck_$g.txt && echo FAIL || (grep -q PASS $JR/refcheck_$g.txt && echo PASS || echo '?')) | | |" >> $JR/table.md

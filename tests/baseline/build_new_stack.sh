@@ -13,7 +13,7 @@ QUDA_INSTALL=${QUDA_INSTALL:-/leonardo_work/INF26_npqcd/rdionisi/quda-install}
 export OMPI_CC=nvc OMPI_CXX=nvc++
 CF="-acc=noautopar -O3 -gpu=cc80 -DUSE_MPI_CUDA_AWARE -I${HPCX_MPI_INC} -U__GNUC__"
 LF="-acc=noautopar -O3 -gpu=cc80 -lmpi -L${HPCX_MPI_LIB}"
-QO=""; [ "$Q" = quda ] && QO="--with-quda=${QUDA_INSTALL}"
+QO=""; [ "$Q" = quda ] && QO="--with-quda=${QUDA_INSTALL} --with-quda-cuda=${QUDA_CUDA_HOME:-$NVHPC_HOME/Linux_x86_64/24.5/cuda/12.4}"
 B=$REPO/build_$NAME; mkdir -p $B; cd $B
 { printf "ACTION_TYPE %s\nNREPLICAS %s\n\nLOC_N0 %s\nLOC_N1 %s\nLOC_N2 %s\nLOC_N3 %s\nNRANKS_D3 %s\n\n" $ACT ${NREP:-1} $N0 $N1 $N2 $N3 $NR3
   for k in DEODOE IMPSTAP STAP SIGMA; do for d in 0 1 2; do echo "${k}TILE$d 8"; done; echo "${k}GANG3 8"; done
