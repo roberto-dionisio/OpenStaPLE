@@ -11,9 +11,15 @@ What the `features` branch adds compared with `master`, and how to build and run
 | `fermion_flow_meas` | flowed staggered bilinears, including the pion tastes | see `doc/fermion_flow_meas.md` |
 | MPI count fix | gauge configuration send/receive now counts in `MPI_DOUBLE`, so large local volumes no longer overflow the `int` count | automatic |
 
-"4HEX" is the BMW/Wuppertal-Budapest staggered action: DBW2 gauge action plus 4 steps of HEX smearing with
-ρ = (0.22, 0.15, 0.12). At a ≈ 0.11 fm its pion taste splitting is about 15 times smaller than 4stout (a²Δ of
-the one-link taste 0.00074(3) against 0.0114(1)), which is why it is the action of choice for high temperature.
+"4HEX" is the BMW/Wuppertal-Budapest staggered action (arXiv:2312.07528): DBW2 gauge action plus 4 steps of HEX
+smearing. That paper cites Capitani, Dürr and Hoelbling (hep-lat/0607006) for HEX, whose standard parameters are
+α = (0.125, 0.15, 0.15) per staple, listed from the outermost level inwards. In the input of this code the levels go
+the other way (`HexRho1` = innermost, `HexRho3` = outermost), so 4HEX is `HexRho1 0.15`, `HexRho2 0.15`,
+`HexRho3 0.125`. The 4HEX paper does not print the values itself.
+
+In a test at a ≈ 0.11 fm, with a HEX variant of slightly different parameters (`HexRho1/2/3` = 0.22, 0.15, 0.12),
+the pion taste splitting was about 15 times smaller than with 4stout (a²Δ of the one-link taste 0.00074(3) against
+0.0114(1)), which is why HEX is the action of choice for high temperature.
 
 ## 1. Build
 
@@ -68,9 +74,9 @@ Beta                          0.7290
 StoutSteps                    4          # number of HEX steps
 StoutRho                      0.125      # unused when HexSmearing 1
 HexSmearing                   1
-HexRho1                       0.22       # inner level (staples in 1 direction)
+HexRho1                       0.15       # inner level (staples in 1 direction)
 HexRho2                       0.15       # middle level
-HexRho3                       0.12       # outer level
+HexRho3                       0.125      # outer level (6 staples)
 ```
 
 - **No single precision.** HEX smearing is implemented in double precision only: `SinglePrecMD 1` is rejected when

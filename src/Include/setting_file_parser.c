@@ -422,10 +422,11 @@ int read_action_info(action_param *act_par,char filelines[MAXLINES][MAXLINELENGT
 	const double topo_stout_rho_def = 0.15;
 	const char topo_act_comment[] = "#Set to 1 to enable multicanonical topological potential.";
 	const int hex_smearing_def = 0;
-	// 4HEX values; HexRho3 is the outermost level, i.e. the usual stout step
-	const double hex_rho1_def = 0.22;
+	// standard HEX values of Capitani, Durr, Hoelbling (hep-lat/0607006, eq. 4), alpha = (0.125, 0.15, 0.15)
+	// with alpha1 on the outermost level; here HexRho1 is the innermost level and HexRho3 the outermost one
+	const double hex_rho1_def = 0.15;
 	const double hex_rho2_def = 0.15;
-	const double hex_rho3_def = 0.12;
+	const double hex_rho3_def = 0.125;
 	const char hex_smearing_comment[] = "#Set to 1 to smear the fermion links with StoutSteps HEX steps instead of stout ones (StoutRho is then unused).";
 	const char hex_rho_comment[] = "#HEX stout weights per staple, HexRho1/2/3 = inner (1 staple direction), middle (2), outer (3) level.";
 	par_info ap[]={
