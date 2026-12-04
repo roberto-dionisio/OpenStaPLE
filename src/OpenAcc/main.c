@@ -973,6 +973,8 @@ void print_compilation_banners(int correct_input_call){
   
   if (ACTION_TYPE == TLSM ){
     if(0==devinfo.myrank_world) printf("\nCOMPILED WITH TREE-LEVEL SYMANZIK IMPROVED GAUGE ACTION\n\n");
+  }else if (ACTION_TYPE == DBW2 ){
+    if(0==devinfo.myrank_world) printf("\nCOMPILED WITH DBW2 GAUGE ACTION\n\n");
   }else{ // ACTION_TYPE == WILSON
     if(0==devinfo.myrank_world) printf("COMPILED WITH WILSON GAUGE ACTION\n\n");
   }

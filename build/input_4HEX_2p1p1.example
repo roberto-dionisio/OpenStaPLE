@@ -8,9 +8,9 @@ Beta                          0.7290
 StoutSteps                    4
 StoutRho                      0.125
 HexSmearing                   1
-HexRho1                       0.22
+HexRho1                       0.15
 HexRho2                       0.15
-HexRho3                       0.12
+HexRho3                       0.125
 TopoAct                       0
 Barrier                       3.000000e+00
 Width                         5.000000e-02

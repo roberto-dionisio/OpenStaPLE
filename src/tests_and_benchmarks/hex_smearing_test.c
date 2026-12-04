@@ -300,9 +300,9 @@ int main(int argc, char* argv[])
 	printf("HEX smearing test, lattice %dx%dx%dx%d, %d smearing steps, seed %lu\n",
 				 nd0, nd1, nd2, nd3, nsteps, seed);
 
-	// 1. gauge covariance, with the 4HEX parameters
+	// 1. gauge covariance, with the 4HEX parameters (standard HEX, hep-lat/0607006)
 	act_params.hex_smearing = 1;
-	act_params.hex_rho1 = 0.22; act_params.hex_rho2 = 0.15; act_params.hex_rho3 = 0.12;
+	act_params.hex_rho1 = 0.15; act_params.hex_rho2 = 0.15; act_params.hex_rho3 = 0.125;
 	{
 		FOR_ALL_SITES(
 			single_su3 g;
@@ -370,8 +370,8 @@ int main(int argc, char* argv[])
 	failures += force_test("stout (reference), rho=0.13", u, R, A, up, Sigma, nsteps);
 
 	act_params.hex_smearing = 1;
-	act_params.hex_rho1 = 0.22; act_params.hex_rho2 = 0.15; act_params.hex_rho3 = 0.12;
-	failures += force_test("HEX, rho=(0.22,0.15,0.12)", u, R, A, up, Sigma, nsteps);
+	act_params.hex_rho1 = 0.15; act_params.hex_rho2 = 0.15; act_params.hex_rho3 = 0.125;
+	failures += force_test("HEX, rho=(0.15,0.15,0.125) (4HEX)", u, R, A, up, Sigma, nsteps);
 
 	// (inner levels matter only if the outer ones are switched on)
 	act_params.hex_rho1 = 0.0; act_params.hex_rho2 = 0.25; act_params.hex_rho3 = 0.2;
